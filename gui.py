@@ -20,7 +20,7 @@ for _stream in ("stdout", "stderr"):
 
 import numpy as np
 from PyQt6 import sip
-from PyQt6.QtCore import QBuffer, QIODevice, QPoint, QRect, Qt, QObject, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QEvent, QBuffer, QIODevice, QPoint, QRect, Qt, QObject, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import (QAction, QColor, QCursor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon,
                          QImage, QPainter, QPixmap)
 from PyQt6.QtWidgets import (
@@ -4079,6 +4079,13 @@ class MainWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
 
+    def changeEvent(self, event):
+        """Minimizing hides into the tray as well, so no taskbar entry stays."""
+        super().changeEvent(event)
+        if (event.type() == QEvent.Type.WindowStateChange and self.isMinimized()
+                and self.tray is not None and self.tray.isVisible()):
+            QTimer.singleShot(0, self.hide)
+
     def closeEvent(self, event):
         """Closing the window by hand (its X, Alt+F4) hides it into the tray:
         Brepper Dictate keeps listening for its key. The first time a notice
@@ -4232,8 +4239,16 @@ def main():
     app.setQuitOnLastWindowClosed(not has_tray)
     win = MainWindow()
     win._show_server = listen_for_show(win)
-    win.show()
+    if not starts_in_tray(sys.argv, win):
+        win.show()
     sys.exit(app.exec())
+
+
+def starts_in_tray(argv, win) -> bool:
+    """--tray (the login autostart): only the tray icon, no window and no
+    taskbar entry. Not before setup is done, and never without a tray icon,
+    where nothing would bring the window back."""
+    return "--tray" in argv and win.tray is not None and bool(core.provider_key(win.cfg))
 
 
 if __name__ == "__main__":

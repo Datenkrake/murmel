@@ -2013,3 +2013,14 @@ def test_super_hold_masks_the_desktop_menu_but_a_tap_does_not(window, app, monke
     while time.monotonic() < end:
         app.processEvents()
     assert sent == []
+
+
+def test_tray_start_and_minimize_keep_the_window_off_the_taskbar(window, app, monkeypatch):
+    monkeypatch.setattr(window, "tray", types.SimpleNamespace(isVisible=lambda: True))
+    assert gui.starts_in_tray(["gui.py", "--tray"], window)
+    assert not gui.starts_in_tray(["gui.py"], window)
+    window.cfg["api_key"] = ""                       # setup not done: the window shows
+    assert not gui.starts_in_tray(["gui.py", "--tray"], window)
+    window.show()
+    window.showMinimized()
+    assert wait_for(lambda: not window.isVisible(), app, timeout=2)
