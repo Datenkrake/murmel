@@ -163,13 +163,18 @@ def test_dictation_lands_in_history_and_can_be_inserted_again(window, app):
     window.on_press()                 # second tap: stop and transcribe
     window.on_release()
     assert wait_for(lambda: window.typed and history.HISTORY_PATH.exists(), app)
-    assert window.typed == ["Hallo Welt, das ist ein Test."]
+    assert window.typed == ["Hallo Welt, das ist ein Test. "]   # a space for the next dictation
     (e,) = history.load(window.cfg)
     assert (e["text"], e["raw"], e["app"], e["title"], e["provider"], e["words"]) == \
         ("Hallo Welt, das ist ein Test.", "Hallo Welt, das ist ein Test.", "notepad", "Untitled", "groq", 6)
     assert abs(e["seconds"] - 1.0) < 0.01
     window.paste_last()
     assert wait_for(lambda: len(window.typed) == 2, app)
+    assert window.typed[1] == "Hallo Welt, das ist ein Test. "
+    window.cfg["trailing_space"] = False
+    window.paste_last()
+    assert wait_for(lambda: len(window.typed) == 3, app)
+    assert window.typed[2] == "Hallo Welt, das ist ein Test."
     window.copy_last()
     assert QApplication.clipboard().text() == "Hallo Welt, das ist ein Test."
 

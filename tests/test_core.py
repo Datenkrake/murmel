@@ -321,3 +321,10 @@ def test_notify_never_sends_a_critical_notification_that_stays(monkeypatch):
     cmd = calls[0]
     assert cmd[cmd.index("-u") + 1] == "normal" and cmd[cmd.index("-t") + 1] == "5000"
     assert cmd[cmd.index("-i") + 1] == "dialog-error"
+
+
+def test_with_trailing_space():
+    assert core.with_trailing_space("Hallo Welt.") == "Hallo Welt. "
+    assert core.with_trailing_space("Hallo ") == "Hallo "
+    assert core.with_trailing_space("Liste:\n") == "Liste:\n"
+    assert core.with_trailing_space("") == ""

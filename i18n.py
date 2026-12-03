@@ -646,6 +646,9 @@ DE = {
     # --- Insert text by paste or key presses (#14) --------------------------
     "Insert text by:": "Text einfügen per:",
     "Paste": "Einfügen",
+    "Space after": "Leerzeichen danach",
+    "Adds a space after each dictation, so the next one does not\nstart right after the full stop.":
+        "Fügt nach jedem Diktat ein Leerzeichen ein, damit das nächste\nnicht direkt am Punkt klebt.",
     "Type keys": "Tasten tippen",
     "Puts the text on the clipboard, presses the paste shortcut of the focused\n"
     "window (Ctrl+Shift+V in terminals) and restores your clipboard afterwards.\n"

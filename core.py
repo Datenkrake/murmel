@@ -227,6 +227,7 @@ DEFAULT_CONFIG = {
     "model":                 PROVIDERS[FRESH_PROVIDER]["default_model"],
     "threshold":             2.0,   # seconds; a shorter hold is discarded
     "output_method":         "paste",  # how the text reaches the window: paste | type (key presses)
+    "trailing_space":        True,  # a space after each dictation, so the next one does not stick to it
     "disable_capslock":      True,  # hotkey Caps Lock: switch the Caps Lock function off in the desktop
     "capslock_managed":      False, # True once Dictate itself switched it off (so it may undo that)
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
@@ -706,6 +707,15 @@ def keys_lack(text: str, layout: str) -> bool:
     """Whether some letter of text is on no key of the layout."""
     have = LAYOUT_LETTERS.get(layout, "")
     return any(ord(c) > 127 and c not in have for c in text if not c.isspace())
+
+
+def with_trailing_space(text: str) -> str:
+    """The dictation with one space after it, so the next dictation does not
+    start right after its full stop. Text that already ends in white space
+    (a line break, a space) is left as it is."""
+    if not text or text[-1].isspace():
+        return text
+    return text + " "
 
 
 def type_text(text, app="", method="paste"):

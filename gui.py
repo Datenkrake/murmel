@@ -2290,6 +2290,14 @@ class MainWindow(QMainWindow):
         self.paste_radio.toggled.connect(self.on_output_method_changed)
         output_row.addWidget(self.paste_radio)
         output_row.addWidget(self.type_radio)
+        self.space_check = QCheckBox(tr("Space after"))
+        self.space_check.setToolTip(tr(
+            "Adds a space after each dictation, so the next one does not\n"
+            "start right after the full stop."
+        ))
+        self.space_check.setChecked(self.cfg.get("trailing_space", True))
+        self.space_check.toggled.connect(self.on_trailing_space_changed)
+        output_row.addWidget(self.space_check)
         output_row.addStretch()
         output_row.addWidget(self.copy_last_btn)
         v.addLayout(output_row)
@@ -2392,6 +2400,11 @@ class MainWindow(QMainWindow):
             "Sends the text as key presses, one per character. Leaves the clipboard\n"
             "alone, but long text can take seconds to arrive in some terminals."
         ))
+
+    def on_trailing_space_changed(self, on):
+        if on != self.cfg.get("trailing_space", True):
+            self.cfg["trailing_space"] = on
+            core.save_config(self.cfg)
 
     def on_output_method_changed(self):
         method = "type" if self.type_radio.isChecked() else "paste"
@@ -3967,6 +3980,8 @@ class MainWindow(QMainWindow):
         else:
             time.sleep(0.15)     # the paste key itself is still on its way up
         app = polish.active_window()[0] if core.IS_WINDOWS else ""
+        if self.cfg.get("trailing_space", True):
+            text = core.with_trailing_space(text)
         core.type_text(text, app, self.cfg.get("output_method", "paste"))
 
     def copy_last(self, text=None):
@@ -4007,7 +4022,8 @@ class MainWindow(QMainWindow):
             app = polish.active_window()[0] if core.IS_WINDOWS else ""
             method = self.cfg.get("output_method", "paste")
             shots = self._shots.pop(text, [])
-            threading.Thread(target=self._type_out, args=(text, app, method, shots), daemon=True).start()
+            out = core.with_trailing_space(text) if self.cfg.get("trailing_space", True) else text
+            threading.Thread(target=self._type_out, args=(out, app, method, shots), daemon=True).start()
             if raw and raw != text:
                 tag = f" [{mode_name}]" if mode_name else ""
                 self.last.setPlainText(text + "\n\n" + tr("— as spoken{tag}: {raw}", tag=tag, raw=raw))
@@ -4021,8 +4037,9 @@ class MainWindow(QMainWindow):
         terminal, each pasted on its own after a space: pasted alone, a path
         is a dragged-in file, and Claude Code attaches the picture."""
         core.type_text(text, app, method)
-        for path in shots:
-            core.type_text(" ", app, "type")
+        for i, path in enumerate(shots):
+            if i or not text[-1:].isspace():
+                core.type_text(" ", app, "type")
             core.paste_alone(path, app)
 
     def on_notify(self, msg, urgency, timeout_ms):
