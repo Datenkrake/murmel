@@ -20,7 +20,7 @@ from datetime import date
 import core
 
 PATH = core.STATE_DIR / "star_ask.json"
-URL = "https://github.com/winidi/brepper-dictate"
+URL = "https://github.com/Datenkrake/murmel"
 WORDS = 1000          # about 30 dictations
 LATER_WORDS = 5000
 DAYS = 2              # not on the first evening of trying it out

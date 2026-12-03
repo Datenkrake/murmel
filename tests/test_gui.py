@@ -76,20 +76,15 @@ def test_windows_hook_swallows_esc_only_while_recording():
 
 # --- the main window, offscreen ----------------------------------------------------
 
-class FakeStream:
-    def stop(self):
-        pass
-
-    def close(self):
-        pass
-
-
 class FakeRecorder(core.Recorder):
+    def _open(self):
+        pass   # no real microphone in the tests
+
     def start(self):
         with self.lock:
             if self._take is None:
                 speech = (np.sin(np.linspace(0, 400 * np.pi, 16000)) * 8000).astype(np.int16).reshape(-1, 1)
-                self._take = (FakeStream(), [speech])
+                self._take = [speech]
 
 
 class FakeListener:
@@ -124,8 +119,8 @@ def window(app, monkeypatch, tmp_path):
         transcribed.append(len(audio))
         return "Hallo Welt, das ist ein Test."
     monkeypatch.setattr(core, "transcribe", fake_transcribe)
+    monkeypatch.setattr(core, "Recorder", FakeRecorder)
     win = gui.MainWindow()
-    win.recorder = FakeRecorder()
     win.typed, win.transcribed = typed, transcribed
     yield win
     win.hide()
@@ -188,7 +183,7 @@ def test_standard_types_as_spoken_on_one_line_and_modes_polish(window, app, monk
         return "Erstens Brot.\n\nZweitens Milch."
     monkeypatch.setattr(gui.polish, "polish", fake_polish)
     monkeypatch.setattr(core, "transcribe", lambda audio, c: "Erstens Brot,\nzweitens Milch.")
-    take = lambda: (FakeStream(), [np.full((16000, 1), 8000, np.int16)])  # noqa: E731
+    take = lambda: [np.full((16000, 1), 8000, np.int16)]  # noqa: E731
     # Standard (no mode): no language model, no line break (an Enter in a console).
     window._stop_and_transcribe_worker(take(), ("WindowsTerminal.exe", "Terminal"), None)
     assert wait_for(lambda: window.typed, app)
@@ -555,7 +550,7 @@ def test_checking_by_hand_asks_before_installing(window, app, monkeypatch):
     window._on_update_checked(u, "", True)
     assert installs == [True]
     window._on_update_checked(None, "", True)                              # nothing new
-    assert infos == [gui.tr("Brepper Dictate is up to date ({version}).", version=updater.current_version())]
+    assert infos == [gui.tr("Murmel is up to date ({version}).", version=updater.current_version())]
 
 
 def test_the_window_picture_is_taken_only_when_the_bot_may_get_it(window, app, monkeypatch):
@@ -1923,7 +1918,7 @@ def test_star_button_opens_github_and_ends_it(window, app, monkeypatch):
     window.on_transcribed("eins")
     assert wait_for(lambda: window.star_box.isVisibleTo(window), app)
     window.star_yes_btn.click()
-    assert opened == ["https://github.com/winidi/brepper-dictate"]
+    assert opened == ["https://github.com/Datenkrake/murmel"]
     assert not window.star_box.isVisibleTo(window)
     assert gui.star_ask.load()["state"] == gui.star_ask.DONE
 
@@ -1979,3 +1974,42 @@ def test_star_failure_never_touches_the_dictation(window, app, monkeypatch):
         app.processEvents()
     assert not window.star_box.isVisibleTo(window)
     assert window.status_label.text() == gui.tr("Ready")
+
+
+def test_tray_icon_is_light_on_a_dark_linux_panel(app, monkeypatch):
+    def colour(icon):
+        img = icon.pixmap(64, 64).toImage()
+        return img.pixelColor(32, 20).lightness()
+    monkeypatch.setattr(core, "IS_WINDOWS", False)
+    monkeypatch.setattr(core, "IS_LINUX", True)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "X-Cinnamon")
+    assert colour(gui.make_tray_icon({})) > 200
+    assert colour(gui.make_tray_icon({"tray_icon": "dark"})) < 80
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    assert colour(gui.make_tray_icon({})) < 80
+
+
+def test_super_hold_masks_the_desktop_menu_but_a_tap_does_not(window, app, monkeypatch):
+    sent = []
+    monkeypatch.setattr(core, "IS_LINUX", True)
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    real_run = gui.subprocess.run
+
+    def run(cmd, **kw):
+        if cmd[:2] == ["xdotool", "key"]:
+            sent.append(cmd)
+            return None
+        return real_run(cmd, **kw)
+    monkeypatch.setattr(gui.subprocess, "run", run)
+    window.cfg.update(key="super", mode="ptt", threshold=0.2)
+    window.on_press()                                   # held past the threshold
+    assert wait_for(lambda: sent, app, timeout=2)
+    assert sent == [["xdotool", "key", "F24"]]
+    window.on_release()
+    sent.clear()
+    window.on_press()                                   # a quick tap
+    window.on_release()
+    end = time.monotonic() + 0.4
+    while time.monotonic() < end:
+        app.processEvents()
+    assert sent == []

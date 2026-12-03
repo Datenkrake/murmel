@@ -710,7 +710,7 @@ class AnswerWindow(QWidget):
         full = (getattr(info, "window_title", "") or "") if info is not None else ""
         url = (getattr(info, "url", "") or "") if info is not None else ""
         self.head.setToolTip("\n".join(x for x in (full, url) if x))
-        self.setWindowTitle(" · ".join(x for x in (app, title) if x) or "Brepper Dictate")
+        self.setWindowTitle(" · ".join(x for x in (app, title) if x) or "Murmel")
 
     def append_text(self, chunk: str):
         """Add a piece of the answer; safe from any thread."""

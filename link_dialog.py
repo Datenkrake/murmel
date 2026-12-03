@@ -28,7 +28,7 @@ def problem(e) -> tuple:
     text = {
         "badcode": tr("That is not a code from \"Connect devices\". Copy the whole code, it starts with "
                       "dictate://"),
-        "helper": tr("Dictate's network part is missing in this installation. Install Brepper Dictate again."),
+        "helper": tr("Dictate's network part is missing in this installation. Install Murmel again."),
         "net": tr("This computer could not join the workstation's network."),
         "pin": tr("Something answered in the workstation's place, so nothing was sent. Make a new code on the "
                   "workstation."),

@@ -48,7 +48,7 @@ def tr(text, **values):
 
 DE = {
     # --- Settings: transcription tab ---------------------------------------
-    "Brepper Dictate — Settings": "Brepper Dictate — Einstellungen",
+    "Murmel — Settings": "Murmel — Einstellungen",
     "Language:": "Sprache:",
     "Provider:": "Anbieter:",
     "show": "zeigen",
@@ -124,8 +124,8 @@ DE = {
     "Claude Code on this computer": "Claude Code auf diesem PC",
     "\"Ask Claude\" in the circle: your own Claude Code, with your Claude login":
         "„Frag Claude“ im Kreis: dein eigenes Claude Code, mit deiner Claude-Anmeldung",
-    "A second bot next to the one above, for when you want it: Brepper starts the program\nclaude on this computer for each question, with your own login (Pro, Max). It gets\nthe same window context, web search, and the tools in {file}.\nPlace it in the circle under Circle.":
-        "Ein zweiter Bot neben dem oben, wenn du ihn willst: Brepper startet für jede Frage das\nProgramm claude auf diesem PC, mit deiner eigenen Anmeldung (Pro, Max). Es bekommt\ndenselben Fensterinhalt, die Websuche und die Werkzeuge aus {file}.\nAuf einen Platz im Kreis legst du es unter Kreis.",
+    "A second bot next to the one above, for when you want it: Murmel starts the program\nclaude on this computer for each question, with your own login (Pro, Max). It gets\nthe same window context, web search, and the tools in {file}.\nPlace it in the circle under Circle.":
+        "Ein zweiter Bot neben dem oben, wenn du ihn willst: Murmel startet für jede Frage das\nProgramm claude auf diesem PC, mit deiner eigenen Anmeldung (Pro, Max). Es bekommt\ndenselben Fensterinhalt, die Websuche und die Werkzeuge aus {file}.\nAuf einen Platz im Kreis legst du es unter Kreis.",
     "Use my own Claude setup: my connectors (e.g. Gmail), skills and settings":
         "Mein eigenes Claude nutzen: meine Verbindungen (z. B. Gmail), Skills und Einstellungen",
     "Claude then brings what you set up for it: the connectors you added at claude.ai\n(Gmail, Calendar, Drive …), your own MCP servers and skills. So \"answer this email\"\ncan draft the answer. It answers a little slower, as it has more to read.\nEach tool asks once in the answer window (Allow once / Always allow). It still\ncannot change files or run programs on this computer.":
@@ -150,13 +150,13 @@ DE = {
     "No Hermes profile with its own key yet: make one with New profile …":
         "Noch kein Hermes-Profil mit eigenem Schlüssel: eins anlegen mit Neues Profil …",
     "Lock this profile": "Dieses Profil abriegeln",
-    "Brepper cannot check what the profile {profile} may do: {err}":
-        "Brepper kann nicht prüfen, was das Profil {profile} darf: {err}",
+    "Murmel cannot check what the profile {profile} may do: {err}":
+        "Murmel kann nicht prüfen, was das Profil {profile} darf: {err}",
     "every tool": "alle Werkzeuge",
-    "Through Brepper the profile {profile} may reach this whole computer ({tools}): your files and keys too. Lock it first, so it keeps to its own things.":
-        "Über Brepper kann das Profil {profile} auf diesen ganzen Rechner zugreifen ({tools}), auch auf deine Dateien und Schlüssel. Riegle es erst ab, damit es bei seinen eigenen Sachen bleibt.",
-    "Locked: through Brepper {profile} now has only web search, its own memory, sessions, skills and to-do list, and its own MCP servers.":
-        "Abgeriegelt: Über Brepper hat {profile} jetzt nur noch Websuche, eigenes Gedächtnis, eigene Gespräche, Skills und Aufgaben und seine eigenen MCP-Server.",
+    "Through Murmel the profile {profile} may reach this whole computer ({tools}): your files and keys too. Lock it first, so it keeps to its own things.":
+        "Über Murmel kann das Profil {profile} auf diesen ganzen Rechner zugreifen ({tools}), auch auf deine Dateien und Schlüssel. Riegle es erst ab, damit es bei seinen eigenen Sachen bleibt.",
+    "Locked: through Murmel {profile} now has only web search, its own memory, sessions, skills and to-do list, and its own MCP servers.":
+        "Abgeriegelt: Über Murmel hat {profile} jetzt nur noch Websuche, eigenes Gedächtnis, eigene Gespräche, Skills und Aufgaben und seine eigenen MCP-Server.",
     "New Hermes profile": "Neues Hermes-Profil",
     "Name of the profile (lowercase letters and digits):": "Name des Profils (Kleinbuchstaben und Ziffern):",
     "Profile {profile} is made: its own key, your model, only its own things. Restart Hermes once (hermes gateway restart) so that it answers for it.":
@@ -165,8 +165,8 @@ DE = {
     "Pi on this computer": "Pi auf diesem PC",
     "\"Ask Pi\" in the circle: your own Pi (pi.dev), with the model you set up for it":
         "„Frag Pi“ im Kreis: dein eigenes Pi (pi.dev), mit dem Modell, das du dort eingerichtet hast",
-    "Brepper starts the program pi on this computer for each question, with the model\nyou set up in Pi (a subscription, an API key or a model on this computer). It gets\nthe same window context. Place it in the circle under Circle.":
-        "Brepper startet für jede Frage das Programm pi auf diesem PC, mit dem Modell, das du\nin Pi eingerichtet hast (Abo, API-Schlüssel oder ein Modell auf diesem PC). Es bekommt\ndenselben Fensterinhalt. Auf einen Platz im Kreis legst du es unter Kreis.",
+    "Murmel starts the program pi on this computer for each question, with the model\nyou set up in Pi (a subscription, an API key or a model on this computer). It gets\nthe same window context. Place it in the circle under Circle.":
+        "Murmel startet für jede Frage das Programm pi auf diesem PC, mit dem Modell, das du\nin Pi eingerichtet hast (Abo, API-Schlüssel oder ein Modell auf diesem PC). Es bekommt\ndenselben Fensterinhalt. Auf einen Platz im Kreis legst du es unter Kreis.",
     "Use my own Pi setup: my extensions, skills and MCP servers":
         "Mein eigenes Pi nutzen: meine Erweiterungen, Skills und MCP-Server",
     "Pi then brings what you set up for it, so it can reach your mail or calendar.\nPi does not ask before it uses a tool. It still cannot change files or run\nprograms on this computer.":
@@ -233,8 +233,8 @@ DE = {
     "Say or type the right address.": "Sag oder tippe die richtige Adresse.",
     "WhatsApp drafted, not sent": "WhatsApp entworfen, nicht gesendet",
     "Photos": "Fotos",
-    "Welcome to Brepper": "Willkommen bei Brepper",
-    "I have a code from another Brepper PC": "Ich habe einen Code von einem anderen Brepper-PC",
+    "Welcome to Murmel": "Willkommen bei Murmel",
+    "I have a code from another Murmel PC": "Ich habe einen Code von einem anderen Murmel-PC",
     "dictate://… (from the workstation: Connect devices → Computer)": "dictate://… (vom Arbeitsplatz: Geräte verbinden → Computer)",
     "That PC then does the speech recognition, the written text and the bot for this one.": "Dieser PC übernimmt dann Spracherkennung, geschriebenen Text und Bot für diesen hier.",
     "Everything on this PC (offline, free)": "Alles auf diesem PC (offline, kostenlos)",
@@ -247,8 +247,8 @@ DE = {
     "Tap to start, tap again to stop": "Einmal tippen zum Starten, nochmal zum Beenden",
     "While holding, move the mouse a little in one direction to choose what happens to the text: written text, a translation, or a question to your bot.": "Beim Halten die Maus ein Stück in eine Richtung bewegen, um zu wählen, was mit dem Text passiert: geschriebener Text, eine Übersetzung oder eine Frage an deinen Bot.",
     "Your words appear here.": "Hier erscheinen deine Worte.",
-    "Everything else, any time: Settings in the Brepper window or the tray menu.": "Alles Weitere jederzeit: Einstellungen im Brepper-Fenster oder im Tray-Menü.",
-    "How should Brepper work?": "Wie soll Brepper arbeiten?",
+    "Everything else, any time: Settings in the Murmel window or the tray menu.": "Alles Weitere jederzeit: Einstellungen im Murmel-Fenster oder im Tray-Menü.",
+    "How should Murmel work?": "Wie soll Murmel arbeiten?",
     "Which key?": "Welche Taste?",
     "Try it": "Ausprobieren",
     "Click into the field, hold {key}, say a sentence and let go.": "Klick in das Feld, halte {key}, sag einen Satz und lass los.",
@@ -348,8 +348,8 @@ DE = {
         "über „Frag deinen Bot\" hinaus in den äußeren Bogen ziehen. Aus antwortet am schnellsten.",
     # Updates (updater.py)
     "Check for updates": "Nach Updates suchen",
-    "Brepper Dictate — update": "Brepper Dictate — Update",
-    "Brepper Dictate {version} is ready.": "Brepper Dictate {version} ist da.",
+    "Murmel — update": "Murmel — Update",
+    "Murmel {version} is ready.": "Murmel {version} ist da.",
     "You have {current}. Install now? Dictate restarts afterwards.":
         "Du hast {current}. Jetzt installieren? Dictate startet danach neu.",
     "Install": "Installieren",
@@ -361,9 +361,9 @@ DE = {
         "Entwickler können einen lokalen Ordner mit Testbauten eintragen (file:///...).",
     "Install update to {version}": "Update auf {version} installieren",
     "Update {version}": "Update {version}",
-    "Brepper Dictate {version} is ready. Tray menu → Install update.":
-        "Brepper Dictate {version} ist da. Tray-Menü → Update installieren.",
-    "Brepper Dictate is up to date ({version}).": "Brepper Dictate ist aktuell ({version}).",
+    "Murmel {version} is ready. Tray menu → Install update.":
+        "Murmel {version} ist da. Tray-Menü → Update installieren.",
+    "Murmel is up to date ({version}).": "Murmel ist aktuell ({version}).",
     "Downloading update {version}...": "Lade Update {version} ...",
     "Update failed: {err}": "Update fehlgeschlagen: {err}",
     "This copy of Dictate cannot update itself.": "Diese Dictate-Installation kann sich nicht selbst aktualisieren.",
@@ -417,8 +417,8 @@ DE = {
     "Claude and Pi on this PC are only for the owner's devices.":
         "Claude und Pi auf diesem PC sind nur für die Geräte des Besitzers da.",
     "{agent} is not installed on this PC.": "{agent} ist auf diesem PC nicht installiert.",
-    "{agent} is switched off on this PC. Switch it on in Brepper: Settings → Bot.":
-        "{agent} ist auf diesem PC ausgeschaltet. Einschalten in Brepper: Einstellungen → Bot.",
+    "{agent} is switched off on this PC. Switch it on in Murmel: Settings → Bot.":
+        "{agent} ist auf diesem PC ausgeschaltet. Einschalten in Murmel: Einstellungen → Bot.",
     "{agent} is busy right now, try again in a moment.": "{agent} ist gerade beschäftigt, gleich nochmal versuchen.",
     "{agent} could not be started on this PC.": "{agent} ließ sich auf diesem PC nicht starten.",
     "API key works.": "API-Key funktioniert.",
@@ -533,7 +533,7 @@ DE = {
     "Not installed. Download is about {need} GB; {free} GB free on disk.":
         "Nicht installiert. Download etwa {need} GB; {free} GB frei auf der Platte.",
     "Download (~{need} GB)": "Herunterladen (~{need} GB)",
-    "Brepper Dictate — written text": "Brepper Dictate — Schrifttext",
+    "Murmel — written text": "Murmel — Schrifttext",
     "Written text needs a language model.": "Schrifttext braucht ein Sprachmodell.",
     "Do you already run one (Ollama, LM Studio, llama-server, vLLM …)? Then Dictate "
     "only sends requests to it and downloads nothing.\n\n"
@@ -545,7 +545,7 @@ DE = {
         "Ohne deine Bestätigung wird nichts heruntergeladen.",
     "Use my running server": "Meinen laufenden Server nutzen",
     "Download Gemma 4 ({need} GB)": "Gemma 4 herunterladen ({need} GB)",
-    "Brepper Dictate — download": "Brepper Dictate — Download",
+    "Murmel — download": "Murmel — Download",
     "Download about {need} GB (llama.cpp {build} for {device} and {model}) into\n"
     "{dir}?\n\n{free} GB free on that disk.":
         "Etwa {need} GB herunterladen (llama.cpp {build} für {device} und {model}) nach\n"
@@ -615,14 +615,14 @@ DE = {
     "Typed as spoken — polishing skipped: {err}": "Wie gesprochen getippt — Aufbereitung übersprungen: {err}",
     "— as spoken{tag}: {raw}": "— wie gesprochen{tag}: {raw}",
     "Error: {msg}": "Fehler: {msg}",
-    "Brepper Dictate keeps running in the background and still reacts to its key. "
+    "Murmel keeps running in the background and still reacts to its key. "
     "Its icon in the notification area brings the window back; Quit is in the "
     "icon's menu.":
-        "Brepper Dictate läuft im Hintergrund weiter und reagiert weiter auf die Taste. "
+        "Murmel läuft im Hintergrund weiter und reagiert weiter auf die Taste. "
         "Über das Symbol im Infobereich holst du das Fenster zurück; Beenden steht im Menü "
         "des Symbols.",
-    "Brepper Dictate is already running": "Brepper Dictate läuft bereits",
-    "Brepper Dictate is already running.": "Brepper Dictate läuft bereits.",
+    "Murmel is already running": "Murmel läuft bereits",
+    "Murmel is already running.": "Murmel läuft bereits.",
 
     # --- core / polish / local_stt messages ----------------------------------
     "Typing failed ({tool} exit {code})": "Tippen fehlgeschlagen ({tool} Exit {code})",
@@ -663,9 +663,9 @@ DE = {
     "The circle with Email, Short message and translations needs written text: switch it on in Settings > Written text. Until then the text arrives as spoken.":
         "Der Kreis mit E-Mail, Kurznachricht und Übersetzungen braucht Schrifttext: Schalte ihn unter Einstellungen > Schrifttext ein. Bis dahin kommt der Text so, wie du ihn sprichst.",
     "The text is on the clipboard: Cmd+V pastes it.": "Der Text liegt in der Zwischenablage: Cmd+V fügt ihn ein.",
-    "The text is in the Brepper Dictate window.": "Der Text steht im Fenster von Brepper Dictate.",
-    "macOS does not let Brepper Dictate type yet. Allow it under System Settings > Privacy & Security > Accessibility, then restart Brepper Dictate.":
-        "macOS lässt Brepper Dictate noch nicht tippen. Erlaube es unter Systemeinstellungen > Datenschutz & Sicherheit > Bedienungshilfen und starte Brepper Dictate danach neu.",
+    "The text is in the Murmel window.": "Der Text steht im Fenster von Murmel.",
+    "macOS does not let Murmel type yet. Allow it under System Settings > Privacy & Security > Accessibility, then restart Murmel.":
+        "macOS lässt Murmel noch nicht tippen. Erlaube es unter Systemeinstellungen > Datenschutz & Sicherheit > Bedienungshilfen und starte Murmel danach neu.",
     "Pasting is not possible here ({err}); typing the text instead":
         "Einfügen geht hier nicht ({err}); der Text wird stattdessen getippt",
     "Typing failed: neither xdotool nor ydotool is installed":
@@ -737,7 +737,7 @@ DE = {
     "Question": "Frage",
     "Delete": "Löschen",
     "Search in questions and answers ...": "In Fragen und Antworten suchen ...",
-    "Open in Brepper": "In Brepper öffnen",
+    "Open in Murmel": "In Murmel öffnen",
     "Opens the conversation in an answer window; a follow-up carries it on.": "Öffnet das Gespräch in einem Antwortfenster; eine Nachfrage führt es weiter.",
     "Delete all conversations": "Alle Gespräche löschen",
     "Delete all conversations with the bot on this computer?": "Alle Gespräche mit dem Bot auf diesem Computer löschen?",
@@ -765,7 +765,7 @@ DE = {
     "History and statistics": "Verlauf und Statistik",
     "Nothing dictated yet": "Noch nichts diktiert",
     "Copied to the clipboard": "In die Zwischenablage kopiert",
-    "Brepper Dictate — History": "Brepper Dictate — Verlauf",
+    "Murmel — History": "Murmel — Verlauf",
     "The history is switched off in Settings; nothing is stored.":
         "Der Verlauf ist in den Einstellungen ausgeschaltet; es wird nichts gespeichert.",
     "Search in text, as spoken, program ...": "Suche in Text, Gesprochenem, Programm ...",
@@ -1039,9 +1039,9 @@ DE = {
     "Key for this PC:": "Schlüssel für diesen PC:",
     "Key for the phone:": "Schlüssel für das Handy:",
     "That code cannot be used here.": "Dieser Code passt hier nicht.",
-    "Brepper Dictate connects this PC and your phone through its own private network, without the "
+    "Murmel connects this PC and your phone through its own private network, without the "
     "Tailscale app. Click Connect to start.":
-        "Brepper Dictate verbindet diesen PC und dein Handy über ein eigenes privates Netz, ohne die "
+        "Murmel verbindet diesen PC und dein Handy über ein eigenes privates Netz, ohne die "
         "Tailscale-App. Mit „Verbinden“ geht es los.",
     "Connect": "Verbinden",
     "Connecting to the network …": "Verbinde mit dem Netz …",
@@ -1129,7 +1129,7 @@ DE = {
         "Schreib nur die Nachricht, die der Sprecher verschicken will, in der Sprache des Diktats und mit so wenigen Wörtern wie möglich. Behalte jede Tatsache, jeden Namen, jedes Datum, jede Zahl und jeden Grund. Schreib kurze, korrekte Sätze; streich Grüße, Höflichkeiten und alles, was sich wiederholt. Wörter wie \"schreib dem Peter\" oder \"sag der Anna\" nennen den Empfänger und gehören nicht in die Nachricht, die diese Person direkt anspricht. Beispiele: \"also ich wollte sagen dass ich heute leider später komme so gegen halb zehn weil die bahn ausgefallen ist\" -> \"Komme heute gegen halb zehn, die Bahn ist ausgefallen.\" | \"schreib dem jonas dass ich krank bin und er die präsentation am freitag übernehmen soll\" -> \"Ich bin krank. Übernimm bitte am Freitag die Präsentation.\" | \"sag der lena bitte ob sie mir bis montag die rechnung schicken kann\" -> \"Kannst du mir bis Montag die Rechnung schicken?\"",
 
     # --- Guided set-up on first start ----------------------------------------
-    "Brepper Dictate — Set up": "Brepper Dictate — Einrichtung",
+    "Murmel — Set up": "Murmel — Einrichtung",
     "Later": "Später",
     "Back": "Zurück",
     "Next": "Weiter",
@@ -1240,8 +1240,8 @@ DE = {
         "eigenen Einstellungen dieses Computers.",
     "That is not a code from \"Connect devices\". Copy the whole code, it starts with dictate://":
         "Das ist kein Code aus „Geräte verbinden“. Kopiere den ganzen Code, er beginnt mit dictate://",
-    "Dictate's network part is missing in this installation. Install Brepper Dictate again.":
-        "In dieser Installation fehlt der Netzwerkteil von Dictate. Installiere Brepper Dictate neu.",
+    "Dictate's network part is missing in this installation. Install Murmel again.":
+        "In dieser Installation fehlt der Netzwerkteil von Dictate. Installiere Murmel neu.",
     "This computer could not join the workstation's network.":
         "Dieser Computer konnte dem Netz des Arbeitsplatzes nicht beitreten.",
     "Something answered in the workstation's place, so nothing was sent. Make a new code on the workstation.":
@@ -1263,10 +1263,10 @@ DE = {
     "The server lists models but does not answer a request: {err}":
         "Der Server listet Modelle, beantwortet aber keine Anfrage: {err}",
     # A star on GitHub, asked once (star_ask.py)
-    "You have dictated more than {words} words with Brepper. Brepper is free and open source; if you like it, a star on GitHub helps others find it.":
-        "Du hast mit Brepper schon mehr als {words} Wörter diktiert. Brepper ist kostenlos und Open Source; wenn es dir gefällt, hilft ein Stern auf GitHub anderen, es zu finden.",
-    "Enjoying Brepper? A star on GitHub helps others find it. See the main window.":
-        "Gefällt dir Brepper? Ein Stern auf GitHub hilft anderen, es zu finden. Mehr im Hauptfenster.",
+    "You have dictated more than {words} words with Murmel. Murmel is free and open source; if you like it, a star on GitHub helps others find it.":
+        "Du hast mit Murmel schon mehr als {words} Wörter diktiert. Murmel ist kostenlos und Open Source; wenn es dir gefällt, hilft ein Stern auf GitHub anderen, es zu finden.",
+    "Enjoying Murmel? A star on GitHub helps others find it. See the main window.":
+        "Gefällt dir Murmel? Ein Stern auf GitHub hilft anderen, es zu finden. Mehr im Hauptfenster.",
     "Star on GitHub": "Stern auf GitHub geben",
     "No thanks": "Nein danke",
 }

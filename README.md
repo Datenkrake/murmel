@@ -1,23 +1,24 @@
-<div align="center">
+# Murmel
 
-<img src="docs/media/logo.png" width="96" alt="Brepper logo">
+**Hold a key, speak, and the text appears where you type.** Offline voice dictation for Linux and Windows.
 
-# Brepper
+Murmel is a modified version of [Brepper](https://github.com/winidi/brepper-dictate).
+Based on Brepper by Dirk Winiecki (https://brepper.com). It is not Brepper and does not come from
+its author. Like Brepper, it is free software under the GNU AGPL 3.0 with the additional terms in
+[LICENSE-ADDITIONAL-TERMS](LICENSE-ADDITIONAL-TERMS).
 
-**Hold a key. Speak. Pick in a circle what happens to your words.**
+What Murmel changes:
 
-Offline voice dictation for Windows and Linux that types, writes emails, translates,<br>
-or asks your own AI agent about the windows you point at.
+- The microphone stays open while Murmel runs and the last 0.5 s before the key press is kept,
+  so the first words are no longer cut off (a sleeping USB mic took up to 1.2 s to wake up)
+- Error notifications disappear on their own (desktops keep "critical" ones until clicked away)
+- A light tray icon on dark panels (Cinnamon, GNOME)
+- "Connect devices" (phone, other PCs) is off; set `"devices_enabled": true` in
+  `~/.config/dictate/config.json` to bring it back
+- No notice about the circle when written text is off
+- Its own name and icon
 
-[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-15181e)](#download)
-[![Latest release](https://img.shields.io/github/v/release/winidi/brepper?color=1d7f55)](https://github.com/winidi/brepper-dictate/releases/latest)
-[![Speech recognition: local](https://img.shields.io/badge/speech-on%20your%20CPU-5b6370)](#private-by-design)
-
-[Download](#download) · [Website](https://brepper.com) · [Guide](docs/guide.md) · [Releases](https://github.com/winidi/brepper-dictate/releases)
-
-<img src="docs/media/circle.gif" width="640" alt="Hold Ctrl, point at Email in the circle, speak, let go: a finished email appears in Gmail">
-
-</div>
+The rest of this README is Brepper's and describes features Murmel keeps from it.
 
 ---
 

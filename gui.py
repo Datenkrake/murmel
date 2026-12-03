@@ -403,7 +403,7 @@ class SettingsDialog(QDialog):
 
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(tr("Brepper Dictate — Settings"))
+        self.setWindowTitle(tr("Murmel — Settings"))
         self.setMinimumWidth(640)
         self.cfg = dict(cfg)
         self._pl_user_toggled = False   # the user clicked the written-text switch in this dialog
@@ -482,7 +482,7 @@ class SettingsDialog(QDialog):
         instead of tabs. Tests and downloads save as they do in Settings;
         Finish saves the rest."""
         self.guided_steps = [self.TAB_GENERAL, self.TAB_POLISH, self.TAB_BOT, self.TAB_CIRCLE]
-        self.setWindowTitle(tr("Brepper Dictate — Set up"))
+        self.setWindowTitle(tr("Murmel — Set up"))
         self.tabs.tabBar().hide()
         self.circle_intro.hide()        # the step says it already
         self.step_title = QLabel()
@@ -832,15 +832,15 @@ class SettingsDialog(QDialog):
     @staticmethod
     def _about_label():
         """Who made it and under which license: the AGPL's Appropriate Legal
-        Notices. A version changed by someone else says "Based on Brepper by
-        Dirk Winiecki" here instead (LICENSE, additional terms)."""
-        repo = "https://github.com/winidi/brepper-dictate"
+        Notices. Murmel is a changed version of Brepper, so it says "Based on
+        Brepper by Dirk Winiecki" here (LICENSE, additional terms a)."""
+        repo = "https://github.com/Datenkrake/murmel"
 
         def link(url, text):
             return f'<a href="{url}" style="color: {theme.SIGNAL}; text-decoration: none;">{text}</a>'
         label = QLabel(
-            f"Brepper {updater.current_version()} · " + tr("by Dirk Winiecki") + " · "
-            + link("https://brepper.com", "brepper.com") + "<br>"
+            f"{core.APP_NAME} {updater.current_version()} · Based on Brepper by Dirk Winiecki ("
+            + link("https://brepper.com", "https://brepper.com") + ")<br>"
             + tr("Free software under the GNU AGPL 3.0, without any warranty.") + " "
             + link(repo, tr("Source code")) + " · " + link(f"{repo}/blob/main/LICENSE", tr("License")) + " · "
             + link(f"{repo}/blob/main/LICENSE-ADDITIONAL-TERMS", tr("Additional terms")) + " · "
@@ -941,7 +941,7 @@ class SettingsDialog(QDialog):
         self.claude_enabled.setChecked(bool(self.cfg.get("claude_code_enabled")))
         self.claude_enabled.setEnabled(bool(claude_code.program()) or self.claude_enabled.isChecked())
         self.claude_enabled.setToolTip(tr(
-            "A second bot next to the one above, for when you want it: Brepper starts the program\n"
+            "A second bot next to the one above, for when you want it: Murmel starts the program\n"
             "claude on this computer for each question, with your own login (Pro, Max). It gets\n"
             "the same window context, web search, and the tools in {file}.\n"
             "Place it in the circle under Circle.", file=str(claude_code.MCP_FILE)))
@@ -978,7 +978,7 @@ class SettingsDialog(QDialog):
         self.pi_enabled.setChecked(bool(self.cfg.get("pi_enabled")))
         self.pi_enabled.setEnabled(bool(pi_agent.program()) or self.pi_enabled.isChecked())
         self.pi_enabled.setToolTip(tr(
-            "Brepper starts the program pi on this computer for each question, with the model\n"
+            "Murmel starts the program pi on this computer for each question, with the model\n"
             "you set up in Pi (a subscription, an API key or a model on this computer). It gets\n"
             "the same window context. Place it in the circle under Circle."))
         f.addRow(self.pi_enabled)
@@ -1335,7 +1335,7 @@ class SettingsDialog(QDialog):
         need = polish.download_size_mb(pc) / 1000
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(tr("Brepper Dictate — written text"))
+        box.setWindowTitle(tr("Murmel — written text"))
         box.setText(tr("Written text needs a language model."))
         box.setInformativeText(tr(
             "Do you already run one (Ollama, LM Studio, llama-server, vLLM …)? Then Dictate "
@@ -1375,7 +1375,7 @@ class SettingsDialog(QDialog):
         free = polish.free_space_mb()
         if need:
             ok = QMessageBox.question(
-                self, tr("Brepper Dictate — download"),
+                self, tr("Murmel — download"),
                 tr("Download about {need} GB (llama.cpp {build} for {device} and {model}) into\n"
                    "{dir}?\n\n{free} GB free on that disk.",
                    need=f"{need / 1000:.1f}", build=polish.LLAMA_BUILD,
@@ -1599,10 +1599,23 @@ def _windows_taskbar_is_dark():
         return True
 
 
-def make_tray_icon():
-    if core.IS_WINDOWS and _windows_taskbar_is_dark():
-        return make_mic_icon("#f0f0f0")
-    return make_mic_icon()
+def _linux_panel_is_dark():
+    """Cinnamon and GNOME draw their panel dark whatever the window theme
+    (Mint-L is a light theme with a dark panel), so the theme says nothing
+    about it. Other desktops are assumed to have a light panel."""
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    return any(d in desktop for d in ("cinnamon", "gnome", "unity", "pantheon"))
+
+
+def make_tray_icon(cfg=None):
+    """A light microphone on a dark panel. Config "tray_icon": "light" or
+    "dark" overrides the guess."""
+    choice = (cfg or {}).get("tray_icon", "auto")
+    if choice == "auto":
+        dark_panel = ((core.IS_WINDOWS and _windows_taskbar_is_dark())
+                      or (core.IS_LINUX and _linux_panel_is_dark()))
+        choice = "light" if dark_panel else "dark"
+    return make_mic_icon("#f0f0f0") if choice == "light" else make_mic_icon()
 
 
 def make_mic_icon(color="#2b2b2b", size=64):
@@ -1635,21 +1648,17 @@ APP_ICON_SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 
 def _app_icon_pixmap(size):
-    """The application icon: the Brepper Dictate mark, a signal-green disc with
-    four voice bars on an ink rounded square (the same mark as the phone app)."""
+    """The application icon: a light microphone on a deep blue rounded square.
+    Murmel must not use Brepper's mark (LICENSE-ADDITIONAL-TERMS c)."""
     pix = QPixmap(size, size)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.scale(size / 64, size / 64)
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(theme.INK))
+    p.setBrush(QColor("#2b4c7e"))
     p.drawRoundedRect(0, 0, 64, 64, 14, 14)
-    p.setBrush(QColor(theme.SIGNAL))
-    p.drawEllipse(9, 9, 46, 46)
-    p.setBrush(QColor(theme.INK))
-    for x, top, height in ((19, 27, 10), (26, 20, 24), (33, 24, 16), (40, 28, 8)):
-        p.drawRoundedRect(x, top, 5, height, 2.5, 2.5)
+    _paint_mic(p, "#f0f0f0")
     p.end()
     return pix
 
@@ -1764,7 +1773,7 @@ class HistoryWindow(QWidget):
         self.entries = []
         self.shown = []
         self.here = history.computer_name()
-        self.setWindowTitle(tr("Brepper Dictate — History"))
+        self.setWindowTitle(tr("Murmel — History"))
         self.setWindowIcon(make_app_icon())
         self.resize(780, 560)
 
@@ -1870,7 +1879,7 @@ class HistoryWindow(QWidget):
         self.talk_view.setOpenExternalLinks(True)
         v.addWidget(self.talk_view, 3)
         buttons = QHBoxLayout()
-        self.talk_open_btn = QPushButton(tr("Open in Brepper"))
+        self.talk_open_btn = QPushButton(tr("Open in Murmel"))
         self.talk_open_btn.setDefault(True)
         self.talk_open_btn.setToolTip(tr("Opens the conversation in an answer window; a follow-up carries it on."))
         self.talk_open_btn.clicked.connect(self._open_talk)
@@ -1965,7 +1974,7 @@ class HistoryWindow(QWidget):
             self._refresh_talks()
 
     def _clear_talks(self):
-        ok = QMessageBox.question(self, tr("Brepper Dictate — History"),
+        ok = QMessageBox.question(self, tr("Murmel — History"),
                                   tr("Delete all conversations with the bot on this computer?"),
                                   QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                   QMessageBox.StandardButton.No)
@@ -2074,7 +2083,7 @@ class HistoryWindow(QWidget):
         self.main.paste_last(refocus=True, text=e.get("text") or "")
 
     def _clear(self):
-        ok = QMessageBox.question(self, tr("Brepper Dictate — History"), tr("Delete the whole history on this computer?"),
+        ok = QMessageBox.question(self, tr("Murmel — History"), tr("Delete the whole history on this computer?"),
                                   QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                   QMessageBox.StandardButton.No)
         if ok == QMessageBox.StandardButton.Yes:
@@ -2213,13 +2222,14 @@ class MainWindow(QMainWindow):
         dot.setStyleSheet(f"background: {theme.SIGNAL}; border-radius: 5px;")   # the brand's dot, as on the site
         header.addWidget(dot)
         header.addSpacing(2)
-        title = QLabel("Brepper Dictate")
+        title = QLabel(core.APP_NAME)
         title.setStyleSheet(theme.heading_css(theme.TYPE["title"], 700))
         header.addWidget(title)
         header.addStretch()
         self.phone_btn = QPushButton(tr("Connect devices"))
         self.phone_btn.clicked.connect(lambda: self.open_phone())
         header.addWidget(self.phone_btn)
+        self.phone_btn.setVisible(bool(self.cfg.get("devices_enabled")))
         self.history_btn = QPushButton(tr("History"))
         self.history_btn.clicked.connect(lambda: self.open_history())
         header.addWidget(self.history_btn)
@@ -2297,7 +2307,7 @@ class MainWindow(QMainWindow):
 
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
-            self.tray = QSystemTrayIcon(make_tray_icon(), self)
+            self.tray = QSystemTrayIcon(make_tray_icon(self.cfg), self)
             self.tray.setToolTip(core.APP_NAME)
             menu = QMenu()
             self.a_show = a_show = QAction(tr("Show window"), self)
@@ -2325,7 +2335,8 @@ class MainWindow(QMainWindow):
             menu.addAction(self.a_copy_last)
             menu.addAction(self.a_history)
             menu.addAction(self.a_talks)
-            menu.addAction(self.a_phone)
+            if self.cfg.get("devices_enabled"):
+                menu.addAction(self.a_phone)
             menu.addSeparator()
             menu.addAction(self.a_update)
             menu.addAction(self.a_check_update)
@@ -2361,7 +2372,7 @@ class MainWindow(QMainWindow):
         self._update_timer.start()
         QTimer.singleShot(60 * 1000, self._maybe_check_for_update)
 
-        if self.cfg.get("phone_access"):
+        if self.cfg.get("phone_access") and self.cfg.get("devices_enabled"):
             self._start_phone_access()
         if (self.cfg.get("link") or {}).get("kind") == device_link.KIND_NET:
             threading.Thread(target=self._link_worker, name="link-start", daemon=True).start()
@@ -2787,6 +2798,12 @@ class MainWindow(QMainWindow):
             self._answer_target = self._focused_answer()
             self._grab_window()
             self._capture_context()
+        if self.cfg.get("key") == "super":
+            # Push-to-talk: only a hold that counts as a dictation (threshold)
+            # keeps the menu shut; a short tap still opens it. Toggle: every tap dictates.
+            wait = float(self.cfg.get("threshold", 0.0)) if self.cfg["mode"] == "ptt" else 0.0
+            press = self.press_time
+            QTimer.singleShot(int(wait * 1000), lambda: self._mask_super_menu(press))
         if self.cfg["mode"] == "ptt":
             if self.start_recording():
                 self.recording_active = True
@@ -2800,6 +2817,25 @@ class MainWindow(QMainWindow):
             elif self.start_recording():
                 self.recording_active = True
                 self._pie_start()
+
+    SUPER_MASK_KEY = "F24"
+
+    def _mask_super_menu(self, press):
+        """Cinnamon, GNOME and KDE open their menu when Super is released
+        without another key in between. One press of a key nobody uses,
+        sent while Super is still down, makes the hold a shortcut instead.
+        Our own listener ignores it (an injected key; evdev never sees it)."""
+        if not (core.IS_LINUX and self.key_held and self.press_time == press):
+            return   # let go already (a tap: the menu may open) or a newer press
+        if os.environ.get("XDG_SESSION_TYPE") == "wayland":
+            return   # xdotool reaches only X11 windows; no way to mask it there
+
+        def send():
+            try:
+                subprocess.run(["xdotool", "key", self.SUPER_MASK_KEY], check=False, timeout=2)
+            except (FileNotFoundError, subprocess.TimeoutExpired):
+                core.log.warning("could not keep the Super menu shut (xdotool)")
+        threading.Thread(target=send, daemon=True).start()
 
     def on_ask_bot(self, question, reasoning="", picture=True, backend="bot", model=""):
         """Show the answer window at the pointer and stream the bot's answer
@@ -3139,21 +3175,21 @@ class MainWindow(QMainWindow):
             elif self.cfg.get("update_announced") != update.version:
                 self.cfg["update_announced"] = update.version
                 core.save_config(self.cfg)
-                self._tell(tr("Brepper Dictate {version} is ready. Tray menu → Install update.",
+                self._tell(tr("Murmel {version} is ready. Tray menu → Install update.",
                               version=update.version), "normal", 8000)
         elif by_user:
             if error:
-                QMessageBox.warning(self, tr("Brepper Dictate — update"), error)
+                QMessageBox.warning(self, tr("Murmel — update"), error)
             else:
-                QMessageBox.information(self, tr("Brepper Dictate — update"),
-                                        tr("Brepper Dictate is up to date ({version}).", version=updater.current_version()))
+                QMessageBox.information(self, tr("Murmel — update"),
+                                        tr("Murmel is up to date ({version}).", version=updater.current_version()))
 
     def _ask_update(self, update) -> bool:
         """Install now? Installing restarts Dictate."""
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(tr("Brepper Dictate — update"))
-        box.setText(tr("Brepper Dictate {version} is ready.", version=update.version))
+        box.setWindowTitle(tr("Murmel — update"))
+        box.setText(tr("Murmel {version} is ready.", version=update.version))
         box.setInformativeText(tr("You have {current}. Install now? Dictate restarts afterwards.",
                                   current=updater.current_version())
                                + (f"\n\n{update.notes}" if update.notes else ""))
@@ -3379,7 +3415,6 @@ class MainWindow(QMainWindow):
         # a combo while pressing the hotkey shouldn't kill an ongoing session
         # that was started by a previous tap.
         if self.cfg["mode"] == "ptt" and self.recording_active:
-            # Offload PipeWire close to keep the GUI thread responsive.
             self._pie_stop()
             self._discard_take()
             self.recording_active = False
@@ -3420,7 +3455,6 @@ class MainWindow(QMainWindow):
             return
         min_hold = float(self.cfg.get("threshold", 0.0))
         if min_hold > 0 and duration < min_hold:
-            # Discard branch also blocks on recorder.stop() → freeze. Offload.
             self._discard_take()
             self.recording_active = False
             self.set_status("ready", tr("Discarded (held {dur}s)", dur=f"{duration:.1f}"))
@@ -3442,12 +3476,6 @@ class MainWindow(QMainWindow):
             # Without written text the modes cannot work; a bot still can.
             ring = [m if m and m["id"] in pie.ASK_IDS else None for m in ring]
         if not any(ring):
-            if not self.cfg.get("polish_enabled") and not self.cfg.get("circle_hint_shown"):
-                # A new install: the hotkey works, but nobody would learn of the circle.
-                self.cfg["circle_hint_shown"] = True
-                core.save_config(self.cfg)
-                core.notify(tr("The circle with Email, Short message and translations needs written text: switch it "
-                               "on in Settings > Written text. Until then the text arrives as spoken."), timeout_ms=10000)
             return
         self._pie_modes = ring                      # None where a place is empty
         modes = [m or {"name": ""} for m in ring]
@@ -3686,14 +3714,12 @@ class MainWindow(QMainWindow):
         return True
 
     def stop_and_transcribe(self, mode=None):
-        # recorder.stop() can block for hundreds of ms on PipeWire close,
-        # which freezes the GUI ("main on_release doesn't return"). Move the
-        # whole pipeline (stop + transcribe) onto a worker thread and update
-        # status immediately from the main thread instead.
+        # Transcription takes a while, so it runs on a worker thread and the
+        # status updates immediately from the main thread.
         self.set_status("transcribing", tr("Transcribing..."))
         # Detach here, on the GUI thread: the take now belongs to the worker,
         # so pressing the hotkey again right away starts a fresh recording
-        # instead of being swallowed by the worker's delayed stop.
+        # instead of being swallowed by the worker's trailing buffer.
         take = self.recorder.detach()
         # The window that has the focus now is the one that gets the text.
         wanted = self.cfg.get("polish_enabled") or history.enabled(self.cfg) or self.sources
@@ -3738,15 +3764,14 @@ class MainWindow(QMainWindow):
         return paths
 
     def _discard_take(self):
-        take = self.recorder.detach()
-        threading.Thread(target=core.Recorder.finish, args=(take,), daemon=True).start()
+        self.recorder.finish(self.recorder.detach())
 
     def _stop_and_transcribe_worker(self, take, ctx=("", ""), mode=None, shots=()):
         # Short trailing buffer: PipeWire has ~50-100ms input latency and
         # people typically finish the last syllable *after* they release the
         # hotkey. Without this the last word tends to get clipped.
         time.sleep(0.25)
-        audio = core.Recorder.finish(take)
+        audio = self.recorder.finish(take)
         if audio is None:
             core.log.warning("no audio captured (mic delivered no frames)")
             self.bridge.error.emit(tr("No audio captured — check the microphone"))
@@ -3863,13 +3888,13 @@ class MainWindow(QMainWindow):
 
     def _show_star(self, notify):
         again = star_ask.load()["state"] == star_ask.SHOWN_AGAIN
-        self.star_label.setText(tr("You have dictated more than {words} words with Brepper. Brepper is free and "
+        self.star_label.setText(tr("You have dictated more than {words} words with Murmel. Murmel is free and "
                                    "open source; if you like it, a star on GitHub helps others find it.",
                                    words=f"{star_ask.WORDS:,}".replace(",", "." if i18n.language() == "de" else ",")))
         self.star_later_btn.setVisible(not again)   # the second time is the last
         self.star_box.setVisible(True)
         if notify:
-            self.on_notify(tr("Enjoying Brepper? A star on GitHub helps others find it. See the main window."),
+            self.on_notify(tr("Enjoying Murmel? A star on GitHub helps others find it. See the main window."),
                            "normal", 8000)
 
     def _star_answer(self, choice):
@@ -4067,7 +4092,7 @@ class MainWindow(QMainWindow):
             if not self.cfg.get("tray_hint_shown"):
                 self.cfg["tray_hint_shown"] = True
                 core.save_config(self.cfg)
-                core.notify(tr("Brepper Dictate keeps running in the background and still reacts to its key. "
+                core.notify(tr("Murmel keeps running in the background and still reacts to its key. "
                                "Its icon in the notification area brings the window back; Quit is in the "
                                "icon's menu."), timeout_ms=8000)
             return
@@ -4197,9 +4222,9 @@ def main():
         if ask_running_to_show():
             sys.exit(0)
         if core.IS_LINUX:
-            core.notify(tr("Brepper Dictate is already running"), urgency="low")
+            core.notify(tr("Murmel is already running"), urgency="low")
         else:
-            QMessageBox.information(None, core.APP_NAME, tr("Brepper Dictate is already running."))
+            QMessageBox.information(None, core.APP_NAME, tr("Murmel is already running."))
         sys.exit(0)
     core.setup_logging()
     core.log.info("started")

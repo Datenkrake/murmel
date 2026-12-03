@@ -74,7 +74,7 @@ def test_pi_answers_with_steps_cards_and_text_and_carries_its_session_on(fake):
     assert argv[:2] == ["--mode", "rpc"] and argv[argv.index("--session-id") + 1] == session
     assert "--no-tools" in argv and "--no-mcp" in argv and "--no-context-files" in argv     # lean
     assert argv[argv.index("--thinking") + 1] == "medium" and argv[argv.index("--model") + 1] == "local/qwen3.8-27b"
-    assert run["system"].startswith("You are the assistant behind Brepper") and bot.CARDS_NOTE in run["system"]
+    assert run["system"].startswith("You are the assistant behind Murmel") and bot.CARDS_NOTE in run["system"]
     assert run["record"]["message"] == "Termine heute?"
     assert run["record"]["images"][0]["mimeType"] == "image/jpeg"
 

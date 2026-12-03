@@ -182,7 +182,8 @@ def test_main_window_starts_phone_access_and_remembers_port(qapp, tmp_path, monk
     import gui
     import history
     monkeypatch.setattr(history, "HISTORY_PATH", tmp_path / "history.jsonl")
-    cfg = dict(core.DEFAULT_CONFIG, provider="groq", api_key="gsk_x", phone_access=True, phone_port=8000)
+    cfg = dict(core.DEFAULT_CONFIG, provider="groq", api_key="gsk_x", phone_access=True, phone_port=8000,
+               devices_enabled=True)
     saved = []
     monkeypatch.setattr(core, "load_config", lambda: dict(cfg))
     monkeypatch.setattr(core, "save_config", lambda c: saved.append(dict(c)))
@@ -322,3 +323,22 @@ def test_the_device_list_shows_numbers_and_asks_to_keep_dictations(qapp, tmp_pat
                              "{m30} min, {w30} words", d7=1, m7=2, d30=2, m30=2, w30=160)) == 1   # the total
     finally:
         dlg.close()
+
+
+def test_devices_off_by_default_hides_the_button_and_never_starts_phone_access(qapp, tmp_path, monkeypatch):
+    import core
+    import gui
+    import history
+    monkeypatch.setattr(history, "HISTORY_PATH", tmp_path / "history.jsonl")
+    cfg = dict(core.DEFAULT_CONFIG, provider="groq", api_key="gsk_x", phone_access=True, phone_port=8000)
+    monkeypatch.setattr(core, "load_config", lambda: dict(cfg))
+    monkeypatch.setattr(core, "save_config", lambda c: None)
+    monkeypatch.setattr(gui, "_make_listener", lambda *a, **kw: types.SimpleNamespace(start=lambda: None, stop=lambda: None))
+    calls = []
+    monkeypatch.setattr(phone_link.PhoneAccess, "ensure", lambda self, progress=None: calls.append(1))
+    win = gui.MainWindow()
+    try:
+        time.sleep(0.3)
+        assert win.phone_btn.isHidden() and calls == []
+    finally:
+        win.hide()

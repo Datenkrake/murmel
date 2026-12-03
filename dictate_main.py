@@ -339,7 +339,7 @@ def input_access_dialog():
     de = i18n.language() == "de"
     helper = Path(sys.executable).resolve().parent / INPUT_HELPER
     if de:
-        title, text = "Brepper Dictate: Tastenzugriff", (
+        title, text = "Murmel: Tastenzugriff", (
             "Unter Wayland gibt der Desktop Tastendrücke nicht an andere Programme weiter.\n\n"
             "Damit Dictate die Diktiertaste überall bemerkt, braucht dein Benutzer Lesezugriff "
             "auf die Eingabegeräte (Gruppe „input“). Dafür fragt das System einmal nach deinem "
@@ -349,7 +349,7 @@ def input_access_dialog():
                 "dann reagiert Dictate auf die Taste.")
         failed = "Das hat nicht geklappt. Im Terminal geht es so:\n\nsudo usermod -aG input $USER\n\nDanach ab- und wieder anmelden."
     else:
-        title, text = "Brepper Dictate: keyboard access", (
+        title, text = "Murmel: keyboard access", (
             "On Wayland the desktop does not pass key presses on to other programs.\n\n"
             "For Dictate to notice its hotkey everywhere, your user needs read access to the "
             "input devices (group 'input'). The system asks for your password once.\n\nSet it up now?")

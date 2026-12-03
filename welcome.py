@@ -75,7 +75,7 @@ class WelcomeDialog(QDialog):
         self._sig.status.connect(self._on_status)
         self._sig.fraction.connect(self._on_fraction)
         self._sig.done.connect(self._on_downloaded)
-        self.setWindowTitle(tr("Welcome to Brepper"))
+        self.setWindowTitle(tr("Welcome to Murmel"))
         self.setMinimumWidth(560)
 
         v = QVBoxLayout(self)
@@ -119,7 +119,7 @@ class WelcomeDialog(QDialog):
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 8, 0, 8)
         self.way = QButtonGroup(self)
-        self.r_code = QRadioButton(tr("I have a code from another Brepper PC"))
+        self.r_code = QRadioButton(tr("I have a code from another Murmel PC"))
         self.code_edit = QLineEdit()
         self.code_edit.setPlaceholderText(tr("dictate://… (from the workstation: Connect devices → Computer)"))
         self.code_edit.textChanged.connect(lambda t: self.r_code.setChecked(True) if t.strip() else None)
@@ -199,13 +199,13 @@ class WelcomeDialog(QDialog):
         self.load_bar.hide()
         v.addWidget(self.load_status)
         v.addWidget(self.load_bar)
-        v.addWidget(self._note(tr("Everything else, any time: Settings in the Brepper window or the tray menu.")))
+        v.addWidget(self._note(tr("Everything else, any time: Settings in the Murmel window or the tray menu.")))
         v.addStretch(1)
         return page
 
     # --- flow ------------------------------------------------------------------------
 
-    _TITLES = ("How should Brepper work?", "Which key?", "Try it")
+    _TITLES = ("How should Murmel work?", "Which key?", "Try it")
 
     def _go(self, index: int):
         index = max(0, min(index, self.pages.count() - 1))

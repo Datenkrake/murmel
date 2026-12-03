@@ -114,7 +114,7 @@ def check(backend: str, name: str, cfg, people) -> None:
     if not module.program():
         raise HTTPException(404, tr("{agent} is not installed on this PC.", agent=agent))
     if not module.enabled(cfg):
-        raise HTTPException(404, tr("{agent} is switched off on this PC. Switch it on in Brepper: Settings → Bot.",
+        raise HTTPException(404, tr("{agent} is switched off on this PC. Switch it on in Murmel: Settings → Bot.",
                                     agent=agent))
 
 

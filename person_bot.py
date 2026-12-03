@@ -253,13 +253,13 @@ class PersonBotDialog(QDialog):
         try:
             wide = hermes_profiles.wide_tools(profile, self.home)
         except hermes_profiles.HermesError as err:
-            self._on_tested(tr("Brepper cannot check what the profile {profile} may do: {err}",
+            self._on_tested(tr("Murmel cannot check what the profile {profile} may do: {err}",
                                profile=profile, err=str(err)), False)
             return False
         if not wide:
             return True
         tools = tr("every tool") if wide == ["all"] else ", ".join(wide)
-        self._on_tested(tr("Through Brepper the profile {profile} may reach this whole computer ({tools}): "
+        self._on_tested(tr("Through Murmel the profile {profile} may reach this whole computer ({tools}): "
                            "your files and keys too. Lock it first, so it keeps to its own things.",
                            profile=profile, tools=tools), False)
         self._to_lock = profile
@@ -273,7 +273,7 @@ class PersonBotDialog(QDialog):
             self._on_tested(str(err), False)
             return
         self.lock_btn.hide()
-        self._on_tested(tr("Locked: through Brepper {profile} now has only web search, its own memory, "
+        self._on_tested(tr("Locked: through Murmel {profile} now has only web search, its own memory, "
                            "sessions, skills and to-do list, and its own MCP servers.", profile=self._to_lock),
                         True)
 

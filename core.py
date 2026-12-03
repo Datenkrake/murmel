@@ -1,4 +1,5 @@
 """Shared dictation core: config, recording, transcription, typing."""
+import collections
 import io
 import json
 import logging
@@ -23,7 +24,7 @@ IS_LINUX = sys.platform.startswith("linux")
 # The name people see: window titles, the tray, notifications, the installers.
 # Files, folders, the executable and the package keep "dictate", so updates
 # and existing settings carry on.
-APP_NAME = "Brepper Dictate"
+APP_NAME = "Murmel"
 
 # Headless use (the dictate server on a VPS, the tests): pynput's X backend
 # refuses to import without a display, and PortAudio is not installed where
@@ -254,6 +255,7 @@ DEFAULT_CONFIG = {
     "polish_profiles":       None,     # None -> polish.DEFAULT_PROFILES
     "polish_modes":          None,     # pie-menu modes; None -> pie.DEFAULT_MODES, [] -> no pie
     "pie_slots":             None,     # ids on the places of the circle (pie.slot_ids); None -> every mode
+    "devices_enabled":       False,    # Murmel: "Connect devices" (phone, other PCs) off unless set true
     # Ask your bot (bot.py): any OpenAI-compatible chat API. Empty URL = no bot.
     "bot_url":               "",       # base URL, usually ending in /v1
     "bot_key":               "",       # API key, if the service wants one
@@ -384,11 +386,15 @@ def notify(msg, urgency="normal", timeout_ms=1500):
         except Exception:
             log.exception("notifier failed")
         return
+    # Desktops (Cinnamon, GNOME, KDE) keep a "critical" notification on
+    # screen until it is clicked away and ignore the timeout. Every message
+    # here is meant to vanish on its own, so an error goes out as a normal
+    # notification that only looks like one, by its icon.
+    cmd = ["notify-send", "-u", "low" if urgency == "low" else "normal", "-t", str(timeout_ms)]
+    if urgency == "critical":
+        cmd += ["-i", "dialog-error"]
     try:
-        subprocess.run(
-            ["notify-send", "-u", urgency, "-t", str(timeout_ms), APP_NAME, msg],
-            check=False,
-        )
+        subprocess.run(cmd + [APP_NAME, msg], check=False)
     except FileNotFoundError:
         pass
 
@@ -594,10 +600,10 @@ def _mac_keys_refused(text) -> bool:
         mac_set_clipboard(text.encode())
         where = tr("The text is on the clipboard: Cmd+V pastes it.")
     except (OSError, subprocess.SubprocessError):
-        where = tr("The text is in the Brepper Dictate window.")
+        where = tr("The text is in the Murmel window.")
     log.warning("macOS refuses key presses: Accessibility is not allowed for this app")
-    notify(tr("macOS does not let Brepper Dictate type yet. Allow it under System Settings > Privacy & "
-              "Security > Accessibility, then restart Brepper Dictate.") + " " + where,
+    notify(tr("macOS does not let Murmel type yet. Allow it under System Settings > Privacy & "
+              "Security > Accessibility, then restart Murmel.") + " " + where,
            urgency="critical", timeout_ms=12000)
     return True
 
@@ -759,60 +765,109 @@ def paste_alone(text, app=""):
             return _type_keys(text)
 
 
+PREROLL_SECONDS = 0.5   # audio from just before the hotkey press that starts a take
+STALE_SECONDS = 3.0     # no callback for this long means the stream has died (waking
+                        # a suspended mic alone can take over 1 s)
+
+
 class Recorder:
-    """Each recording is a "take" (stream + its frames). detach() hands the
-    current take to the caller without touching PipeWire, so a new start()
-    can never collide with a take that is still being finished on a worker
-    thread (trailing buffer + slow PipeWire close)."""
+    """The input stream stays open for the app's lifetime. Opening it on each
+    hotkey press woke a suspended mic (USB speakerphones especially), and the
+    first ~1 s of speech was lost. Between recordings the last PREROLL_SECONDS
+    are kept in memory only, so a take starts slightly *before* the press.
+
+    Each recording is a "take" (a list of frames). detach() ends the current
+    take; a detached take keeps collecting audio until finish(), so the
+    caller's trailing buffer still captures the last syllable, and a new
+    start() can begin right away."""
 
     def __init__(self):
-        self._take = None
         self.lock = threading.Lock()
+        self._stream = None
+        self._last_cb = 0.0
+        self._ring = collections.deque()
+        self._ring_len = 0
+        self._take = None
+        self._draining = []
+        if sd is None:
+            return   # no PortAudio here (server, tests): start() reports it
+        try:
+            self._open()
+        except Exception:
+            log.exception("could not open the microphone; will retry on first recording")
+
+    def _callback(self, indata, n, time_info, status):
+        chunk = indata.copy()
+        with self.lock:
+            self._last_cb = time.monotonic()
+            if self._take is not None:
+                self._take.append(chunk)
+            for take in self._draining:
+                take.append(chunk)
+            self._ring.append(chunk)
+            self._ring_len += len(chunk)
+            preroll = int(PREROLL_SECONDS * SAMPLE_RATE)
+            while self._ring_len - len(self._ring[0]) >= preroll:
+                self._ring_len -= len(self._ring.popleft())
+
+    def _open(self):
+        stream = sd.InputStream(
+            samplerate=SAMPLE_RATE,
+            channels=CHANNELS,
+            dtype="int16",
+            callback=self._callback,
+        )
+        stream.start()
+        self._stream = stream
+        self._last_cb = time.monotonic()
+
+    def _ensure_stream(self):
+        """Reopen the stream if it never opened or stopped delivering audio
+        (mic unplugged, PipeWire restarted). Never called with self.lock held:
+        closing waits for a running callback, which takes the lock."""
+        if self._stream is not None and time.monotonic() - self._last_cb < STALE_SECONDS:
+            return
+        old, self._stream = self._stream, None
+        if old is not None:
+            log.warning("microphone stream stalled; reopening")
+            try:
+                old.close()
+            except Exception:
+                log.exception("closing stalled input stream failed")
+        with self.lock:
+            self._ring.clear()
+            self._ring_len = 0
+        self._open()
 
     @property
     def recording(self):
         return self._take is not None
 
     def start(self):
+        if self._take is not None:
+            return
+        self._ensure_stream()
         with self.lock:
-            if self._take is not None:
-                return
-            frames = []
-
-            def callback(indata, n, time_info, status):
-                frames.append(indata.copy())
-
-            stream = sd.InputStream(
-                samplerate=SAMPLE_RATE,
-                channels=CHANNELS,
-                dtype="int16",
-                callback=callback,
-            )
-            stream.start()
-            self._take = (stream, frames)
+            if self._take is None:
+                self._take = list(self._ring)
 
     def detach(self):
-        """Non-blocking: give up the current take (or None). Safe on the GUI thread."""
+        """Non-blocking: end the current take and return it (or None)."""
         with self.lock:
             take, self._take = self._take, None
+            if take is not None:
+                self._draining.append(take)
             return take
 
-    @staticmethod
-    def finish(take):
-        """Close a detached take and return its audio, or None if it has none.
-        Blocks for hundreds of ms on PipeWire close — call from a worker."""
+    def finish(self, take):
+        """Stop collecting into a detached take and return its audio, or None."""
         if take is None:
             return None
-        stream, frames = take
-        try:
-            stream.stop()
-            stream.close()
-        except Exception:
-            # A vanished mic must not lose what was already captured.
-            log.exception("closing input stream failed")
-        if not frames:
+        with self.lock:
+            self._draining = [t for t in self._draining if t is not take]
+        if not take:
             return None
-        return np.concatenate(frames, axis=0)
+        return np.concatenate(take, axis=0)
 
     def stop(self):
         return self.finish(self.detach())

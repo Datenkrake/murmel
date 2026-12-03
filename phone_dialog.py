@@ -432,7 +432,7 @@ class PhoneDialog(QDialog):
         self._login_timer.stop()
         s1 = self.step1
         s1.set_state("idle" if text is None else "error")
-        s1.show_text(text or tr("Brepper Dictate connects this PC and your phone through its own private "
+        s1.show_text(text or tr("Murmel connects this PC and your phone through its own private "
                                 "network, without the Tailscale app. Click Connect to start."), small=small)
         self.net_form.show()
         s1.set_buttons((tr("Connect"), self._net_connect))

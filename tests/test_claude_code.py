@@ -87,7 +87,7 @@ def test_claude_code_answers_with_steps_cards_and_text_and_resumes(fake):
     assert argv[argv.index("--tools") + 1] == "WebSearch,WebFetch"
     assert argv[argv.index("--effort") + 1] == "medium" and "--resume" not in argv
     system = run["system"]                                         # a file: cmd.exe would cut it at a line break
-    assert system.startswith("You are the assistant behind Brepper") and bot.CARDS_NOTE in system
+    assert system.startswith("You are the assistant behind Murmel") and bot.CARDS_NOTE in system
     sent = json.loads(run["stdin"])["message"]["content"]
     assert sent[0] == {"type": "text", "text": "Termine heute?"}
     assert sent[1]["type"] == "image" and sent[1]["source"]["media_type"] == "image/jpeg"

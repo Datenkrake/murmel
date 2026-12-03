@@ -242,7 +242,7 @@ def test_a_bot_with_the_responses_api_sends_steps_and_cards(server):
     finally:
         FakeBot.mode = "stream"
     path, _, body = FakeBot.seen[0]
-    assert path.endswith("/responses") and body["instructions"].startswith("You are the assistant behind Brepper")
+    assert path.endswith("/responses") and body["instructions"].startswith("You are the assistant behind Murmel")
     user = body["input"][0]
     assert user["role"] == "user" and user["content"][0] == {"type": "input_text", "text": "Termine heute?"}
     assert user["content"][1]["type"] == "input_image" and user["content"][1]["image_url"].startswith("data:image")
@@ -286,7 +286,7 @@ def test_a_follow_up_carries_the_conversation_on_at_the_service(server):
         first = FakeBot.seen[0][2]
         assert first["previous_response_id"] == "resp_0" and len(first["input"]) == 1
         assert first["input"][0]["content"][0]["text"] == "Ja, sende sie jetzt."
-        assert first["instructions"].startswith("You are the assistant behind Brepper")
+        assert first["instructions"].startswith("You are the assistant behind Murmel")
         if mode == "forgetful":
             again = FakeBot.seen[1][2]
             assert "previous_response_id" not in again and len(again["input"]) == 3

@@ -203,7 +203,7 @@ def test_a_key_the_platform_lacks_is_not_offered():
     # macOS has no Pause, Scroll Lock or Insert: the import must not fail there.
     assert core._keys("no_such_key_anywhere") == set()
     assert all(core.KEY_MAP.values())
-    assert core.APP_NAME == "Brepper Dictate"
+    assert core.APP_NAME == "Murmel"
 
 
 def test_the_mac_keyboard_layout_is_pinned_only_on_a_mac_main_thread(monkeypatch):
@@ -262,3 +262,62 @@ def test_a_mac_pastes_with_cmd_v_and_puts_the_old_clipboard_back(monkeypatch):
 
 def test_the_hotkey_is_ctrl_unless_chosen():
     assert core.DEFAULT_CONFIG["key"] == "ctrl" and "ctrl" in core.KEY_MAP
+
+
+# --- recorder --------------------------------------------------------------
+
+class _QuietRecorder(core.Recorder):
+    """A Recorder without PortAudio: the tests feed _callback themselves."""
+    def _open(self):
+        self._stream = object()
+        self._last_cb = time.monotonic()
+
+
+def _chunk(value, n=1600):
+    import numpy as np
+    return np.full((n, 1), value, np.int16)
+
+
+def test_recorder_take_starts_with_the_preroll():
+    r = _QuietRecorder()
+    for v in range(1, 11):          # 1 s of audio before the press, 0.1 s per chunk
+        r._callback(_chunk(v), 1600, None, None)
+    r.start()
+    r._callback(_chunk(99), 1600, None, None)
+    audio = r.stop()
+    # Only the last PREROLL_SECONDS of the idle audio come along, then the take.
+    assert len(audio) == int(core.PREROLL_SECONDS * core.SAMPLE_RATE) + 1600
+    assert audio[0, 0] == 6 and audio[-1, 0] == 99
+
+
+def test_recorder_detached_take_keeps_collecting_until_finish():
+    r = _QuietRecorder()
+    r.start()
+    r._callback(_chunk(1), 1600, None, None)
+    first = r.detach()
+    r.start()                                   # a new take right away
+    r._callback(_chunk(2), 1600, None, None)    # the trailing buffer of the first
+    a = r.finish(first)
+    r._callback(_chunk(3), 1600, None, None)
+    b = r.stop()
+    assert list(a[::1600, 0]) == [1, 2]
+    assert list(b[::1600, 0])[-2:] == [2, 3]
+
+
+def test_recorder_reopens_a_stalled_stream():
+    r = _QuietRecorder()
+    opened = r._stream
+    r._last_cb = time.monotonic() - core.STALE_SECONDS - 1
+    r._stream = type("Dead", (), {"close": lambda self: None})()
+    r.start()
+    assert r._stream is not opened and r.recording
+
+
+def test_notify_never_sends_a_critical_notification_that_stays(monkeypatch):
+    calls = []
+    monkeypatch.setattr(core, "_notifier", None)
+    monkeypatch.setattr(core.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    core.notify("Nothing transcribed", urgency="critical", timeout_ms=5000)
+    cmd = calls[0]
+    assert cmd[cmd.index("-u") + 1] == "normal" and cmd[cmd.index("-t") + 1] == "5000"
+    assert cmd[cmd.index("-i") + 1] == "dialog-error"
