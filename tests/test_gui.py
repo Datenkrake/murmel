@@ -192,11 +192,11 @@ def test_standard_types_as_spoken_on_one_line_and_modes_polish(window, app, monk
     # Standard (no mode): no language model, no line break (an Enter in a console).
     window._stop_and_transcribe_worker(take(), ("WindowsTerminal.exe", "Terminal"), None)
     assert wait_for(lambda: window.typed, app)
-    assert window.typed == ["Erstens Brot, zweitens Milch."] and polished == []
+    assert window.typed == ["Erstens Brot, zweitens Milch. "] and polished == []
     # A mode from the pie menu still writes.
     window._stop_and_transcribe_worker(take(), ("notepad", "x"), {"name": "Formatiert", "instructions": "Struktur."})
     assert wait_for(lambda: len(window.typed) == 2, app)
-    assert window.typed[1] == "Erstens Brot.\n\nZweitens Milch." and polished == ["Struktur."]
+    assert window.typed[1] == "Erstens Brot.\n\nZweitens Milch. " and polished == ["Struktur."]
 
 
 def test_history_window_lists_searches_and_counts(window, app):
@@ -1229,8 +1229,8 @@ def test_windows_gathered_in_a_terminal_go_in_as_picture_paths_after_the_text(wi
     assert wait_for(lambda: pasted, app)
     shots = sorted((tmp_path / "shots").glob("window-*.png"))
     assert len(shots) == 1 and QImage(str(shots[0])).width() == 8
-    # The text, a space, then the path pasted alone: Claude Code takes it as a dragged-in picture.
-    assert window.typed == ["Hallo Welt, das ist ein Test.", " "] and pasted == [str(shots[0])]
+    # The text with its space, then the path pasted alone: Claude Code takes it as a dragged-in picture.
+    assert window.typed == ["Hallo Welt, das ist ein Test. "] and pasted == [str(shots[0])]
 
 
 def test_resting_on_the_pill_opens_the_circle_and_leaving_folds_it(window, app, monkeypatch):
@@ -1900,7 +1900,7 @@ def test_star_line_comes_up_once_and_the_dictation_still_goes_out(window, app, m
     monkeypatch.setattr(window, "on_notify", lambda *a: notes.append(a))
     width = window.minimumSizeHint().width()
     window.on_transcribed("Das ist ein Test")
-    assert wait_for(lambda: window.typed == ["Das ist ein Test"], app)
+    assert wait_for(lambda: window.typed == ["Das ist ein Test "], app)
     assert wait_for(lambda: window.star_box.isVisibleTo(window), app)
     assert len(notes) == 1
     assert window.star_later_btn.isVisibleTo(window)
@@ -1974,7 +1974,7 @@ def test_star_failure_never_touches_the_dictation(window, app, monkeypatch):
         raise RuntimeError("broken")
     monkeypatch.setattr(gui.star_ask, "count", boom)
     window.on_transcribed("Das kommt trotzdem an")
-    assert wait_for(lambda: window.typed == ["Das kommt trotzdem an"], app)
+    assert wait_for(lambda: window.typed == ["Das kommt trotzdem an "], app)
     for _ in range(3):
         app.processEvents()
     assert not window.star_box.isVisibleTo(window)
