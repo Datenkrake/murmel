@@ -121,10 +121,12 @@ class LearnWindow(QWidget):
             self.edit.setText(take["heard"])
             self.edit.selectAll()
 
-    def open(self):
-        screen = QGuiApplication.screenAt(self.cursor().pos()) or QGuiApplication.primaryScreen()
-        area = screen.availableGeometry()
-        self.move(area.center().x() - self.width() // 2, area.top() + int(area.height() * 0.3))
+    def open(self, pill=None):
+        """pill: (where the pill shows, "bottom" or "top"), from
+        overlay.DictationPill.spot: the window sits right above it (below it
+        at the top) and grows away from it. None: in the middle of the screen."""
+        self._pill = pill
+        self._place()
         self.show()
         self.raise_()
         self.activateWindow()
@@ -135,6 +137,23 @@ class LearnWindow(QWidget):
         QTimer.singleShot(120, self._make_active)
 
     # -- inside -----------------------------------------------------------------
+
+    def _place(self):
+        import overlay as ov
+        if self._pill is None:
+            screen = QGuiApplication.screenAt(self.cursor().pos()) or QGuiApplication.primaryScreen()
+            area = screen.availableGeometry()
+            self.move(area.center().x() - self.width() // 2, area.top() + int(area.height() * 0.3))
+            return
+        rect, where = self._pill
+        x = rect.center().x() - self.width() // 2
+        y = rect.bottom() + 1 + ov.GAP if where == "top" else rect.top() - ov.GAP - self.height()
+        self.move(x, y)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if getattr(self, "_pill", None) is not None:
+            self._place()          # new rows: it grows away from the pill
 
     def _make_active(self):
         if self.isActiveWindow() or not self.isVisible():

@@ -11,7 +11,7 @@ draws only while it is shown; hidden, it costs nothing.
 import math
 import time
 
-from PyQt6.QtCore import QPropertyAnimation, QRectF, Qt, QTimer
+from PyQt6.QtCore import QPropertyAnimation, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QBrush, QColor, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QWidget
 
@@ -22,6 +22,12 @@ GLASS = (246, 247, 250, 135)   # milk glass: whitish, see-through
 EDGE = (255, 255, 255, 190)    # its bright rim
 OUTLINE = (0, 0, 0, 38)        # a faint dark line around it, for light windows below
 INK = (26, 28, 34)             # the waves
+# Learning a word (learn.py): the same pill, tinted, so a take that will be
+# learned and not typed is told apart at a glance.
+LEARN_GLASS = (226, 245, 196, 150)
+LEARN_EDGE = (246, 255, 230, 200)
+LEARN_INK = (34, 72, 18)
+GAP = 12                       # px between the pill and the learn window above it
 POINTS = 56                    # per wave
 # The waves: (cycles across the pill, speed, phase, opacity, line width)
 WAVES = ((1.5, 5.2, 0.0, 235, 1.7), (2.2, -3.9, 1.3, 150, 1.2), (3.0, 6.6, 2.4, 95, 1.0))
@@ -45,6 +51,7 @@ class DictationPill(QWidget):
         self._position = position
         self._state = ""            # "recording" | "busy" | ""
         self._level = 0.0
+        self._learn = False         # tinted: a take for learning a word
         self._since = time.monotonic()
         self._timer = QTimer(self)
         self._timer.setInterval(1000 // FPS)
@@ -54,7 +61,8 @@ class DictationPill(QWidget):
 
     # -- what the app calls ---------------------------------------------------
 
-    def recording(self):
+    def recording(self, learn=False):
+        self._learn = learn
         self._set("recording")
 
     def busy(self):
@@ -94,11 +102,16 @@ class DictationPill(QWidget):
             self._timer.stop()
             self.hide()
 
-    def _place(self):
+    def spot(self):
+        """Where the pill shows (or would show) on the screen with the pointer,
+        and whether that is "top" or "bottom": the learn window sits next to it."""
         screen = QGuiApplication.screenAt(self.cursor().pos()) or QGuiApplication.primaryScreen()
         area = screen.availableGeometry()
         y = area.top() + MARGIN if self._position == "top" else area.bottom() - MARGIN - HEIGHT
-        self.move(area.center().x() - WIDTH // 2, y)
+        return QRect(area.center().x() - WIDTH // 2, y, WIDTH, HEIGHT), self._position
+
+    def _place(self):
+        self.move(self.spot()[0].topLeft())
 
     def _tick(self):
         if self._state == "recording":
@@ -111,10 +124,11 @@ class DictationPill(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = HEIGHT / 2
+        glass, edge, ink = (LEARN_GLASS, LEARN_EDGE, LEARN_INK) if self._learn else (GLASS, EDGE, INK)
         p.setPen(QPen(QColor(*OUTLINE), 1.0))
-        p.setBrush(QColor(*GLASS))
+        p.setBrush(QColor(*glass))
         p.drawRoundedRect(QRectF(0.5, 0.5, WIDTH - 1, HEIGHT - 1), r, r)
-        p.setPen(QPen(QColor(*EDGE), 1.0))
+        p.setPen(QPen(QColor(*edge), 1.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(QRectF(1.5, 1.5, WIDTH - 3, HEIGHT - 3), r - 1, r - 1)
 
@@ -142,7 +156,7 @@ class DictationPill(QWidget):
             # The line fades out towards the ends: a wave coming out of the glass.
             fade = QLinearGradient(left, 0, right, 0)
             for at, a in ((0.0, 0), (0.22, alpha), (0.78, alpha), (1.0, 0)):
-                c = QColor(*INK)
+                c = QColor(*ink)
                 c.setAlpha(a)
                 fade.setColorAt(at, c)
             p.setPen(QPen(QBrush(fade), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))

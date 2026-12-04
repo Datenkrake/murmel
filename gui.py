@@ -1471,10 +1471,14 @@ class MainWindow(QMainWindow):
             self.stop_and_transcribe()
             self.recording_active = False
             self._session_toggle = False
-        elif self.start_recording():
-            self.recording_active = True
-            self._session_toggle = toggle
+        else:
+            # Known before the recording starts: the pill shows it in its own colour.
             self._learn_take = bool(self.cfg.get("learn_key")) and self._hotkey_name() == self.cfg.get("learn_key")
+            if self.start_recording():
+                self.recording_active = True
+                self._session_toggle = toggle
+            else:
+                self._learn_take = False
 
     SUPER_MASK_KEY = "F24"
 
@@ -1677,7 +1681,7 @@ class MainWindow(QMainWindow):
         win = learn.LearnWindow(heard, audio, key, self._learn_recognizer if local else None)
         win.learned.connect(self.learn_word)
         self._learn_win = win
-        win.open()
+        win.open(self.pill.spot() if self.pill is not None else None)
 
     def _learn_recognizer(self):
         """The learn window's own recognizer, which can prefer words (worker thread)."""
@@ -1802,7 +1806,10 @@ class MainWindow(QMainWindow):
             self.tray.setToolTip(f"{core.APP_NAME} — {msg}")
         self._sync_capslock(state == "recording")
         if self.pill is not None:
-            {"recording": self.pill.recording, "transcribing": self.pill.busy}.get(state, self.pill.done)()
+            if state == "recording":
+                self.pill.recording(learn=getattr(self, "_learn_take", False))
+            else:
+                {"transcribing": self.pill.busy}.get(state, self.pill.done)()
 
     def _make_pill(self):
         """The animated pill while dictating (overlay.py), where config "pill" says."""
