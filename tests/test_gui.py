@@ -414,3 +414,21 @@ def test_super_hold_masks_the_desktop_menu_but_a_tap_does_not(window, app, monke
     while time.monotonic() < end:
         app.processEvents()
     assert sent == []
+
+
+def test_the_pill_shows_while_dictating_and_fades_after(window, app):
+    window.cfg["pill"] = "bottom"
+    window._make_pill()
+    pill = window.pill
+    assert pill is not None and not pill.isVisible()
+    assert pill.testAttribute(gui.Qt.WidgetAttribute.WA_ShowWithoutActivating)   # never takes the focus
+    window.set_status("recording", "Recording...")
+    assert pill.isVisible() and pill._state == "recording"
+    window.set_status("transcribing", "Transcribing...")
+    assert pill._state == "busy"
+    window.set_status("ready", "Ready")
+    assert wait_for(lambda: not pill.isVisible(), app, timeout=2)
+    window.cfg["pill"] = "off"
+    window._make_pill()
+    assert window.pill is None
+    window.set_status("recording", "Recording...")                                 # nothing to show

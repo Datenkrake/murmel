@@ -287,6 +287,15 @@ class SettingsDialog(QDialog):
             self.extra_key_boxes.append(box)
             self.extra_key_rows.append(row)
 
+        self.pill_box = QComboBox()
+        self.pill_box.addItem(tr("At the bottom"), "bottom")
+        self.pill_box.addItem(tr("At the top"), "top")
+        self.pill_box.addItem(tr("Off"), "off")
+        self.pill_box.setCurrentIndex(max(self.pill_box.findData(cfg.get("pill", "bottom")), 0))
+        self.pill_box.setToolTip(tr("A small pill in the middle of the screen while you dictate:\n"
+                                    "its bars follow your voice, then a light runs until the text is in."))
+        self.form.addRow(tr("Indicator:"), self.pill_box)
+
         self._section(self.form, tr("Speech recognition"))
         self.provider_box = QComboBox()
         # The offline model first, the cloud and server providers follow as "Optional".
@@ -668,6 +677,7 @@ class SettingsDialog(QDialog):
             "api_key":               self._keys.get("groq", ""),
             "openai_api_key":        self._keys.get("openai", ""),
             "key_modes":             self._key_modes(),
+            "pill":                  self.pill_box.currentData(),
             "mode":                  self._key_modes().get(self.key_box.currentData(), "ptt"),
             "key":                   self.key_box.currentData(),
             "model":                 self.model_box.currentData(),
@@ -1182,6 +1192,8 @@ class MainWindow(QMainWindow):
             self.tray.activated.connect(self.on_tray)
             self.tray.show()
 
+        self.pill = None
+        self._make_pill()
         self.set_status("ready", tr("Ready"))
         self.update_info()
         self.start_listener()
@@ -1298,6 +1310,7 @@ class MainWindow(QMainWindow):
             self.restart_listener()
             self.update_info()
             self._preload_local_if_needed()
+            self._make_pill()
 
     def start_listener(self):
         keys = set().union(*(core.KEY_MAP[k] for k in core.hotkeys(self.cfg)))
@@ -1650,6 +1663,19 @@ class MainWindow(QMainWindow):
         if self.tray:
             self.tray.setToolTip(f"{core.APP_NAME} — {msg}")
         self._sync_capslock(state == "recording")
+        if self.pill is not None:
+            {"recording": self.pill.recording, "transcribing": self.pill.busy}.get(state, self.pill.done)()
+
+    def _make_pill(self):
+        """The animated pill while dictating (overlay.py), where config "pill" says."""
+        where = self.cfg.get("pill", "bottom")
+        if self.pill is not None:
+            self.pill.done()
+            self.pill.deleteLater()
+            self.pill = None
+        if where in ("bottom", "top"):
+            import overlay
+            self.pill = overlay.DictationPill(lambda: self.recorder.level, where)
 
     def _sync_capslock(self, on):
         """With Caps Lock as a hotkey its state follows the recording: on while

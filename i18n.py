@@ -148,6 +148,12 @@ DE = {
     "     Min hold: {thr}s": "     Mindestens halten: {thr}s",
     "Hotkey: {key}     Model: {model}{thr}": "Hotkey: {key}     Modell: {model}{thr}",
     "Hold": "Halten",
+    "At the bottom": "Unten",
+    "At the top": "Oben",
+    "Off": "Aus",
+    "Indicator:": "Anzeige:",
+    "A small pill in the middle of the screen while you dictate:\nits bars follow your voice, then a light runs until the text is in.":
+        "Eine kleine Pille in der Bildschirmmitte, während du diktierst:\nihre Balken folgen deiner Stimme, danach läuft ein Licht, bis der Text drin ist.",
     "Hold: speak while the key is down, let go to insert.\nToggle: tap to start, tap again to insert.":
         "Halten: sprechen, solange die Taste gedrückt ist, loslassen fügt ein.\nUmschalten: tippen startet, nochmal tippen fügt ein.",
     "Another hotkey, for example the microphone key of a\nKeychron keyboard (MIC KEY).":

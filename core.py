@@ -179,7 +179,8 @@ DEFAULT_CONFIG = {
     "model":                 PROVIDERS[FRESH_PROVIDER]["default_model"],
     "threshold":             2.0,   # seconds; a shorter hold is discarded
     "output_method":         "paste",  # how the text reaches the window: paste | type (key presses)
-    "trailing_space":        True,  # a space after each dictation, so the next one does not stick to it
+    "trailing_space":        True,
+    "pill":                  "bottom",  # the animated pill while dictating: bottom | top | off  # a space after each dictation, so the next one does not stick to it
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
     "ui_language":           "auto",   # auto (system) | en | de
     # Names and terms, one per line. Cloud providers get them as the Whisper
@@ -594,6 +595,7 @@ class Recorder:
         self._ring_len = 0
         self._take = None
         self._draining = []
+        self.level = 0.0          # peak of the last chunk while a take runs, 0..1 (the pill's bars)
         if sd is None:
             return   # no PortAudio here (server, tests): start() reports it
         try:
@@ -607,6 +609,7 @@ class Recorder:
             self._last_cb = time.monotonic()
             if self._take is not None:
                 self._take.append(chunk)
+                self.level = float(np.abs(chunk).max()) / 32768.0
             for take in self._draining:
                 take.append(chunk)
             self._ring.append(chunk)

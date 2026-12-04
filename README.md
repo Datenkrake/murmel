@@ -18,6 +18,9 @@ Windows and macOS). What it changes:
 - **Hold or toggle per hotkey.** Up to five hotkeys, each set to *Hold* (speak while the key is
   down) or *Toggle* (tap to start, tap again to insert). Caps Lock toggles unless set otherwise,
   and its light follows the recording.
+- **A pill while you dictate.** A small, see-through pill above the panel in the middle of the
+  screen: its bars follow your voice, after you let go a light runs along them until the text is
+  in, then it fades. It never takes the focus. *Settings → Indicator*: bottom, top or off.
 - **The first words are kept.** The microphone stays open and the last 0.5 s before the key press
   is part of the recording, so a sleeping USB microphone no longer cuts off the start.
 - **Light.** One process with two speech models, about 1.8 GB of memory.
