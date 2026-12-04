@@ -58,7 +58,7 @@ def window(app, monkeypatch, tmp_path):
     monkeypatch.setattr(core, "type_text", lambda text, app="", method="paste": typed.append(text))
     transcribed = []
 
-    def fake_transcribe(audio, c, live=None):
+    def fake_transcribe(audio, c, live=None, rules=True):
         transcribed.append(len(audio))
         return "Hallo Welt, das ist ein Test."
     monkeypatch.setattr(core, "transcribe", fake_transcribe)
@@ -335,7 +335,7 @@ def test_every_ui_string_has_a_german_translation():
     from pathlib import Path
     root = Path(gui.__file__).parent
     missing = []
-    for name in ("gui.py", "core.py", "history.py", "local_stt.py", "welcome.py"):
+    for name in ("gui.py", "core.py", "history.py", "local_stt.py", "welcome.py", "learn.py", "overlay.py"):
         for n in ast.walk(ast.parse((root / name).read_text(encoding="utf-8"))):
             if (isinstance(n, ast.Call) and getattr(n.func, "id", "") == "tr" and n.args
                     and isinstance(n.args[0], ast.Constant) and n.args[0].value not in i18n.DE):
@@ -434,32 +434,44 @@ def test_the_pill_shows_while_dictating_and_fades_after(window, app):
     window.set_status("recording", "Recording...")                                 # nothing to show
 
 
-def test_the_learn_key_dictates_into_a_window_and_enter_learns_it(window, app, monkeypatch):
+def test_the_learn_key_dictates_into_a_window_and_more_takes_prove_it(window, app, monkeypatch):
     import learn
     kept = []
     monkeypatch.setattr(learn, "save_sample", lambda right, audio: kept.append(right) or "x.wav")
     window.cfg.update(learn_key="f10", vocabulary="", word_samples_days=30)
     window._hotkey_name = lambda: "f10"
-    window.on_press()                                   # toggle: tap to start, tap to stop
-    window.on_release()
-    window.key_held = False
-    window.on_press()
-    window.on_release()
+
+    def take():
+        window.on_press()                               # toggle: tap to start, tap to stop
+        window.on_release()
+        window.key_held = False
+        window.on_press()
+        window.on_release()
+        window.key_held = False
+    take()
     assert wait_for(lambda: getattr(window, "_learn_win", None) is not None, app, timeout=3)
     win = window._learn_win
     assert window.typed == []                           # nothing typed into the program
     assert win.edit.text() == "Hallo Welt, das ist ein Test" and win.edit.selectedText() == win.edit.text()
     win.edit.setText("Datenkrake")                      # typing replaces the selection
-    win.edit.returnPressed.emit()                       # Enter
-    assert window.cfg["vocabulary"] == "Hallo Welt, das ist ein Test -> Datenkrake"
-    assert kept == ["Datenkrake"]
+    win.edit.returnPressed.emit()                       # Enter: the spelling is confirmed
+    assert win.practising and win.edit.isReadOnly()
+    assert win.variants() == ["Hallo Welt, das ist ein Test"]
+    take()                                              # one more try, heard the same way
+    assert wait_for(lambda: len(win.takes) == 2, app, timeout=3)
+    assert win.variants() == ["Hallo Welt, das ist ein Test"]   # once, not twice
+    win.takes[1]["box"].setChecked(False)
+    win.takes[0]["box"].setChecked(False)               # a real phrase: no rule for it
+    win.edit.returnPressed.emit()                       # Enter: learn it
+    assert window.cfg["vocabulary"] == "Datenkrake"
+    assert kept == ["Datenkrake", "Datenkrake"]         # both takes, as Privacy allows
     assert not history.HISTORY_PATH.exists()            # a learning take is no dictation
 
 
 def test_esc_in_the_learn_window_learns_nothing(app):
     import learn
     got = []
-    win = learn.LearnWindow("Murmel.")
+    win = learn.LearnWindow("Murmel.", None, "F10")
     win.learned.connect(lambda r, h: got.append((r, h)))
     win.open()
     assert win.edit.text() == "Murmel"
@@ -482,8 +494,9 @@ def test_a_learned_word_keeps_its_take_only_when_allowed(window, monkeypatch):
     kept = []
     monkeypatch.setattr(learn, "save_sample", lambda right, audio: kept.append(right))
     window.cfg.update(word_samples_days=0, vocabulary="")
-    window.learn_word("Murmel", "Murmel", None)
+    window.learn_word("Murmel", [], None, [object()])
     assert kept == [] and window.cfg["vocabulary"] == "Murmel"
     window.cfg["word_samples_days"] = 30
-    window.learn_word("Krake", "Krake", None)
-    assert kept == ["Krake"]
+    window.learn_word("Krake", ["Kracke"], 3.0, [object()])
+    assert kept == ["Krake"] and window.cfg["hotword_bonus"]["Krake"] == 3.0
+    assert window.cfg["vocabulary"] == "Murmel\nKracke -> Krake"

@@ -276,7 +276,7 @@ def test_only_learned_words_that_need_it_are_preferred():
     assert local_stt.hotwords_text([("Agent  Deck", 4.5), ("Murmel", 3.0), (" ", 1)]) == "Agent Deck :4.5\nMurmel :3"
 
 
-def test_the_check_prefers_a_word_only_when_that_makes_its_take_right():
+def test_the_check_finds_the_preference_each_take_needs_and_picks_the_weakest_that_helps():
     import learn
 
     class Rec:
@@ -287,11 +287,21 @@ def test_the_check_prefers_a_word_only_when_that_makes_its_take_right():
             self.asked.append(hotwords)
             bonus = float(hotwords.rsplit(":", 1)[1]) if hotwords else 0.0
             return "Datenkrake ist da" if bonus >= self.needs else "Daten Krake ist da"
-    assert learn.find_bonus(Rec(0.0), None, "Datenkrake") is None          # right anyway
+    assert learn.needed_bonus(Rec(0.0), None, "Datenkrake") == 0.0
     r = Rec(3.0)
-    assert learn.find_bonus(r, None, "Datenkrake") == 3.0                  # the smallest that works
+    assert learn.needed_bonus(r, None, "Datenkrake") == 3.0               # the smallest that works
     assert r.asked == ["", "Datenkrake :1.5", "Datenkrake :3"]
-    assert learn.find_bonus(Rec(99), None, "Datenkrake") is None           # only the rule helps
+    assert learn.needed_bonus(Rec(99), None, "Datenkrake") == learn.NEVER
+    # Ten takes: 4 right anyway, 3 need 3.0, 1 needs 6.0, 2 never.
+    needs = [0.0] * 4 + [3.0] * 3 + [6.0] + [learn.NEVER] * 2
+    assert learn.choose_bonus(needs) == 6.0                                # 8 of 10, the most
+    assert learn.choose_bonus([0.0, 0.0, learn.NEVER]) is None             # nothing beats none
+    assert learn.choose_bonus([]) is None
+
+
+def test_learning_several_misheard_spellings_adds_a_rule_for_each_once():
+    v = core.learn_vocabulary("", "Datenkrake", ["Daten Krake", "daten krake", "Datenkrage", "Datenkrake", ""])
+    assert v == "Daten Krake -> Datenkrake\nDatenkrage -> Datenkrake"
 
 
 def test_old_leftovers_go_and_word_samples_follow_their_setting(tmp_path, monkeypatch):

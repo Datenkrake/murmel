@@ -821,22 +821,24 @@ def clean_heard(text):
     return " ".join((text or "").split()).strip(" .,;:!?…")
 
 
-def learn_vocabulary(vocabulary, right, heard=""):
-    """The vocabulary text with right learned: a "heard -> right" line when
-    the recognizer heard it differently, else right as a term. Lines already
-    there stay as they are."""
-    right, heard = clean_heard(right), clean_heard(heard)
+def learn_vocabulary(vocabulary, right, heard=()):
+    """The vocabulary text with right learned: a "heard -> right" line for
+    every way the recognizer heard it differently (heard: one or a list),
+    and right as a term when there is no such line. Lines already there
+    stay as they are."""
+    right = clean_heard(right)
     if not right:
         return vocabulary or ""
+    heards = [heard] if isinstance(heard, str) else list(heard)
     lines = (vocabulary or "").splitlines()
     terms, repl = parse_vocabulary(vocabulary)
-    if heard and heard != right:
-        if any(w.lower() == heard.lower() and r == right for w, r in repl):
-            return vocabulary or ""
-        lines.append(f"{heard} -> {right}")
-    elif right in terms:
-        return vocabulary or ""
-    else:
+    known = {w.lower() for w, r in repl if r == right}
+    for h in map(clean_heard, heards):
+        if h and h != right and h.lower() not in known:
+            lines.append(f"{h} -> {right}")
+            known.add(h.lower())
+            terms.append(right)
+    if right not in terms:
         lines.append(right)
     return "\n".join(lines).strip("\n")
 
@@ -854,9 +856,10 @@ def live_take(recorder, cfg):
     return local_stt.LiveTake(lambda: recorder.audio_of(take), local_stt.get_live_recognizer(threads))
 
 
-def transcribe(audio, cfg, live=None):
+def transcribe(audio, cfg, live=None, rules=True):
     """The words in audio. live: the LiveTake that decoded it while it was
-    spoken; only the rest is decoded then."""
+    spoken; only the rest is decoded then. rules=False: as heard, without the
+    "Wrong -> Right" lines (learning a word)."""
     provider = cfg.get("provider", DEFAULT_PROVIDER)
     p = PROVIDERS.get(provider, PROVIDERS[DEFAULT_PROVIDER])
     terms, repl = parse_vocabulary(cfg.get("vocabulary"))
@@ -867,7 +870,7 @@ def transcribe(audio, cfg, live=None):
         text = live.finish(audio, rec) if live is not None else None
         if text is None:
             text = rec.transcribe(audio)
-        return apply_replacements(text, repl)
+        return apply_replacements(text, repl) if rules else text
     # HTTP providers
     key = cfg.get(p["key_field"], "")
     model = cfg.get("model") or p["default_model"]
@@ -880,7 +883,7 @@ def transcribe(audio, cfg, live=None):
     headers = {"Authorization": f"Bearer {key}"}
     r = requests.post(provider_url(cfg, p), files=files, data=data, headers=headers, timeout=30)
     r.raise_for_status()
-    return apply_replacements(r.text.strip(), repl)
+    return apply_replacements(r.text.strip(), repl) if rules else r.text.strip()
 
 
 # ---------------------------------------------------------------------------

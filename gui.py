@@ -161,7 +161,6 @@ class Bridge(QObject):
     copy_last = pyqtSignal()
     history_changed = pyqtSignal()
     learn = pyqtSignal(str, object)         # what a take with the learn key heard, its audio
-    learned_bonus = pyqtSignal(str, object) # a learned phrase, the preference its take needed (or None)
 
 
 class SettingsDialog(QDialog):
@@ -1122,7 +1121,6 @@ class MainWindow(QMainWindow):
         self.bridge.copy_last.connect(lambda: self.copy_last())
         self.bridge.history_changed.connect(self._on_history_changed)
         self.bridge.learn.connect(self.on_learn)
-        self.bridge.learned_bonus.connect(self._on_learned_bonus)
         self._caps_lock = threading.Lock()       # Caps Lock follows the recording (capslock.py)
         self._caps_want = False
         self._caps_busy = False
@@ -1608,7 +1606,7 @@ class MainWindow(QMainWindow):
         peak = int(np.abs(audio).max())
         t0 = time.monotonic()
         try:
-            text = core.transcribe(audio, self.cfg, live=live)
+            text = core.transcribe(audio, self.cfg, live=live, rules=not learn)
         except Exception as e:
             # A network error, HTTP 5xx or a recognizer that failed to load.
             # The recording is not kept anywhere (no recordings are).
@@ -1657,52 +1655,57 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ learning words (learn.py)
     def on_learn(self, heard, audio):
-        """A take with the learn key: show what was heard, to confirm or correct."""
+        """A take with the learn key: the first opens the learn window, every
+        further one while it is open is one more try of the same word."""
         import learn
         self.set_status("ready", tr("Ready"))
-        win = learn.LearnWindow(heard)
-        win.learned.connect(lambda right, was: self.learn_word(right, was, audio))
+        win = getattr(self, "_learn_win", None)
+        if win is not None:
+            try:
+                if win.isVisible():
+                    win.add_take(heard, audio)
+                    return
+            except RuntimeError:            # closed: Qt has deleted it
+                pass
+        key = (self.cfg.get("learn_key") or "").upper().replace("_", " ")
+        local = core.PROVIDERS.get(self.cfg.get("provider"), {}).get("is_local")
+        win = learn.LearnWindow(heard, audio, key, self._learn_recognizer if local else None)
+        win.learned.connect(self.learn_word)
         self._learn_win = win
         win.open()
 
-    def learn_word(self, right, heard, audio):
-        """Enter in the learn window: the word goes under Names and terms, its
-        take is kept, and a check finds how strongly to prefer it."""
-        import learn
-        vocab = core.learn_vocabulary(self.cfg.get("vocabulary", ""), right, heard)
-        self.cfg["vocabulary"] = vocab
-        core.save_config(self.cfg)
-        core.log.info("learned a phrase of %d words%s", len(right.split()),
-                      " (heard differently: rule added)" if core.clean_heard(heard) not in ("", right) else "")
-        if int(self.cfg.get("word_samples_days", 0)) != 0:      # Settings > Privacy
-            try:
-                learn.save_sample(right, audio)
-            except OSError:
-                core.log.exception("could not keep the sample of a learned word")
-        if core.PROVIDERS.get(self.cfg.get("provider"), {}).get("is_local"):
-            threading.Thread(target=self._check_learned, args=(right, audio), daemon=True).start()
-
-    def _check_learned(self, right, audio):
-        """Does preferring the word help its own take? A recognizer of its own
-        (beam search), loaded for the check and dropped after it."""
-        import learn
+    def _learn_recognizer(self):
+        """The learn window's own recognizer, which can prefer words (worker thread)."""
         import local_stt
-        try:
-            rec = local_stt.LocalRecognizer(core.use_local_model(self.cfg), biased=True)
-            bonus = learn.find_bonus(rec, audio, right)
-        except Exception:
-            core.log.exception("checking a learned word failed")
-            return
-        self.bridge.learned_bonus.emit(right, bonus)
+        rec = local_stt.LocalRecognizer(core.use_local_model(self.cfg), biased=True)
+        rec.wait_ready()
+        return rec
 
-    def _on_learned_bonus(self, right, bonus):
+    def learn_word(self, right, variants, bonus, takes):
+        """Enter in the learn window: the word and its misheard spellings go
+        under Names and terms, the preference its takes needed is kept, and
+        the takes too if Settings > Privacy says so."""
+        import learn
+        self.cfg["vocabulary"] = core.learn_vocabulary(self.cfg.get("vocabulary", ""), right, variants)
+        prefs = self.cfg.setdefault("hotword_bonus", {})
+        changed = prefs.get(right) != bonus
         if bonus is None:
-            core.log.info("a learned phrase needs no preference (heard right, or only its rule helps)")
-            return
-        self.cfg.setdefault("hotword_bonus", {})[right] = bonus
+            prefs.pop(right, None)
+        else:
+            prefs[right] = bonus
         core.save_config(self.cfg)
-        self._preload_local_if_needed()        # the recognizers now prefer it (beam search)
-        core.log.info("a learned phrase is heard right with a preference of %g", bonus)
+        core.log.info("learned a phrase of %d words from %d takes: %d rules, preference %s",
+                      len(right.split()), len(takes), len(variants), bonus if bonus is not None else "none")
+        if int(self.cfg.get("word_samples_days", 0)) != 0:      # Settings > Privacy
+            for audio in takes:
+                if audio is None:
+                    continue
+                try:
+                    learn.save_sample(right, audio)
+                except OSError:
+                    core.log.exception("could not keep the sample of a learned word")
+        if changed:
+            self._preload_local_if_needed()    # with or without beam search from now on
 
     # ------------------------------------------------------------------ last dictation, history
     def paste_last(self, refocus=False, text=None):

@@ -23,9 +23,11 @@ Windows and macOS). What it changes:
   down) or *Toggle* (tap to start, tap again to insert). Caps Lock toggles unless set otherwise,
   and its light follows the recording.
 - **Teach it words.** Dictate a name or a short phrase with the *Learn a word* key: a window shows
-  what Murmel heard, all selected. Type the right spelling over it (or keep it) and press Enter.
-  Murmel adds a "heard -> right" rule, keeps the take, and checks on it whether also preferring the
-  word in recognition helps; only words where it does are preferred, so the rest stays fast.
+  what Murmel heard, all selected. Type the right spelling over it and press Enter. Then say it
+  again with the same key, as often as you like, mumbled too: each try shows how it was heard and
+  whether preferring the word would have fixed it. Enter learns it: every misheard spelling becomes
+  a "heard -> right" rule, and the word is preferred in recognition only if that got more tries
+  right, so everything else stays fast.
 - **Private by default.** Recordings of your dictations are never stored; *Settings → Privacy*
   shows what is kept (the text history, recordings of learned words if you want them), where, and
   for how long, with Off and Delete now for each.
