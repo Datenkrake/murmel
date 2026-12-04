@@ -1544,13 +1544,7 @@ class MainWindow(QMainWindow):
             self.recording_active = False
             self.set_status("ready", tr("Cancelled (combo)"))
             held = time.monotonic() - self.press_time
-            core.log.info("cancelled after %.1fs by %s", held, self._last_other)
-            # A shortcut like Ctrl+C cancels within a moment and needs no
-            # message; a long hold was a dictation that just got thrown away.
-            min_hold = float(self.cfg.get("threshold", 0.0))
-            if held >= max(min_hold, 1.0):
-                core.notify(tr("Recording cancelled after {held}s — another key or mouse button was pressed", held=f"{held:.0f}"),
-                            urgency="critical", timeout_ms=5000)
+            core.log.info("cancelled after %.1fs by %s", held, self._last_other)    # no message: the pill fades out
 
     def cancel_recording(self):
         """Esc: drop the running recording, in either mode. Nothing is

@@ -224,8 +224,6 @@ DE = {
     "Another hotkey, for example the microphone key of a\nKeychron keyboard (MIC KEY).":
         "Ein weiterer Hotkey, zum Beispiel die Mikrofontaste einer\nKeychron-Tastatur (MIC KEY).",
     "Cancelled (combo)": "Abgebrochen (Tastenkombination)",
-    "Recording cancelled after {held}s — another key or mouse button was pressed":
-        "Aufnahme nach {held}s abgebrochen — eine andere Taste oder Maustaste wurde gedrückt",
     "Discarded (held {dur}s)": "Verworfen ({dur}s gehalten)",
     "Free software under the GNU AGPL 3.0, without any warranty.": "Freie Software unter der GNU AGPL 3.0, ohne jede Gewährleistung.",
     "Source code": "Quellcode",
