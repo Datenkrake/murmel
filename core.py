@@ -195,9 +195,10 @@ DEFAULT_CONFIG = {
     # dictation again; "" = none.
     "paste_last_key":        "",
     "copy_last_key":         "",
-    # A hotkey that dictates like the others, but opens a window to confirm or
-    # correct what was heard; Enter learns it (learn_vocabulary). "" = none.
-    "learn_key":             "",
+    # Hotkeys that dictate like the others, but open a window to confirm or
+    # correct what was heard; Enter learns it (learn_vocabulary). Up to
+    # MAX_LEARN_KEYS, for keyboards with different keys.
+    "learn_keys":            [],
     "hotword_bonus":         {},       # learned phrase -> the bonus its samples needed (local_stt)
     # Days to keep the takes of learned words (WORDS_DIR): 0 none, -1 forever.
     "word_samples_days":     0,
@@ -243,6 +244,20 @@ def hotkeys(cfg) -> list:
     return out[:MAX_HOTKEYS]
 
 
+MAX_LEARN_KEYS = 3
+
+
+def learn_keys(cfg) -> list:
+    """The names of the learn keys: known, not a dictation hotkey, no repeats,
+    at most MAX_LEARN_KEYS."""
+    taken = hotkeys(cfg)
+    out = []
+    for name in cfg.get("learn_keys") or []:
+        if name and name in KEY_MAP and name not in out and name not in taken:
+            out.append(name)
+    return out[:MAX_LEARN_KEYS]
+
+
 KEY_MODES = ("ptt", "toggle")
 
 
@@ -279,6 +294,11 @@ def load_config():
                 k2 = saved.pop("key2")
                 if k2 and "extra_keys" not in saved:
                     saved["extra_keys"] = [k2]
+            # One learn key became a list of them.
+            if "learn_key" in saved:
+                lk = saved.pop("learn_key")
+                if lk and "learn_keys" not in saved:
+                    saved["learn_keys"] = [lk]
             # The word list used to belong to the polish only; it now serves
             # every provider, so it moved out of the polish_ namespace.
             if "vocabulary" not in saved and saved.get("polish_vocabulary"):

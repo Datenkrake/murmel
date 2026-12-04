@@ -334,3 +334,11 @@ def test_the_word_list_reads_and_edits_the_vocabulary_text():
     assert core.forget_word(text, "Datenkrake", "Datenkrage") == \
         "# mine\nDaten Krake -> Datenkrake\nMurmel\ndaten krake -> Datenkrake"
     assert core.forget_word(text, "Datenkrake") == "# mine\nMurmel"           # the comment stays
+
+
+def test_one_learn_key_becomes_a_list(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, "CONFIG_PATH", tmp_path / "config.json")
+    (tmp_path / "config.json").write_text(json.dumps({"provider": "parakeet_local", "learn_key": "mic_key"}))
+    cfg = core.load_config()
+    assert cfg["learn_keys"] == ["mic_key"] and "learn_key" not in cfg
+    assert core.learn_keys(dict(cfg, key="mic_key")) == []        # a dictation key cannot learn too

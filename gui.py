@@ -217,6 +217,7 @@ class SettingsDialog(QDialog):
         self.refresh_model_box(self.cfg.get("model", core.DEFAULT_MODEL))
         self.on_provider_changed()
         self._update_extra_key_rows()
+        self._update_learn_key_rows()
 
     # ------------------------------------------------------------------ layout helpers
     @staticmethod
@@ -491,11 +492,20 @@ class SettingsDialog(QDialog):
         self.copy_key_box.setToolTip(tr("Copies the last dictation to the clipboard.\n"
                                         "The program you type into receives this key as well."))
         f.addRow(tr("Copy last dictation:"), self.copy_key_box)
-        # Dictates like a hotkey; then a window confirms or corrects the words (learn.py).
-        self.learn_key_box = self._key_choice(cfg.get("learn_key", ""))
-        self.learn_key_box.setToolTip(tr("Dictate a word or a short phrase with this key: Murmel shows what it\n"
-                                         "heard, you correct it if needed, and Enter teaches it to Murmel."))
-        f.addRow(tr("Learn a word:"), self._with_mode(self.learn_key_box))
+        # Dictate like a hotkey; then a window confirms or corrects the words
+        # (learn.py). Several, for keyboards with different keys; a further
+        # field shows once the one before it holds a key.
+        chosen = [k for k in (cfg.get("learn_keys") or []) if k in core.KEY_MAP]
+        self.learn_key_boxes, self.learn_key_rows = [], []
+        for i in range(core.MAX_LEARN_KEYS):
+            box = self._key_choice(chosen[i] if i < len(chosen) else "")
+            box.setToolTip(tr("Dictate a word or a short phrase with this key: Murmel shows what it\n"
+                              "heard, you correct it if needed, and Enter teaches it to Murmel."))
+            box.currentIndexChanged.connect(self._update_learn_key_rows)
+            row = self._with_mode(box)
+            f.addRow(tr("Learn a word:") if i == 0 else tr("Also with:"), row)
+            self.learn_key_boxes.append(box)
+            self.learn_key_rows.append(row)
 
         self._section(f, tr("Speech recognition"))
         self.local_threads_box = QSpinBox()
@@ -567,21 +577,30 @@ class SettingsDialog(QDialog):
     def _key_modes(self):
         """Hold or toggle of every chosen hotkey, by its name."""
         out = {}
-        for box in [self.key_box] + self.extra_key_boxes + [getattr(self, "learn_key_box", None)]:
-            k = box.currentData() if box is not None else ""
+        for box in [self.key_box] + self.extra_key_boxes + getattr(self, "learn_key_boxes", []):
+            k = box.currentData()
             if k and k not in out:
                 out[k] = self.mode_boxes[box].currentData()
         return out
 
+    def _chosen_cfg(self):
+        return {"key": self.key_box.currentData(), "extra_keys": [b.currentData() for b in self.extra_key_boxes]}
+
     def _chosen_hotkeys(self):
         """The hotkeys chosen in the dialog, main one first, as core.hotkeys gives them."""
-        return core.hotkeys({"key": self.key_box.currentData(),
-                             "extra_keys": [b.currentData() for b in self.extra_key_boxes]})
+        return core.hotkeys(self._chosen_cfg())
 
     def _update_extra_key_rows(self):
         """The fields for more hotkeys: every one that holds a key, and one empty one after them."""
+        self._show_filled_rows(self.extra_key_boxes, self.extra_key_rows)
+
+    def _update_learn_key_rows(self):
+        self._show_filled_rows(self.learn_key_boxes, self.learn_key_rows)
+
+    def _show_filled_rows(self, boxes, rows):
+        """Every row that holds a key, and one empty one after them."""
         show_next = True
-        for box, row in zip(self.extra_key_boxes, self.extra_key_rows):
+        for box, row in zip(boxes, rows):
             has_key = bool(box.currentData())
             self._show(row, has_key or show_next)
             show_next = has_key
@@ -737,8 +756,9 @@ class SettingsDialog(QDialog):
             "extra_keys":            self._chosen_hotkeys()[1:],
             "paste_last_key":        "" if paste_key in self._chosen_hotkeys() else paste_key,
             "copy_last_key":         "" if copy_key in self._chosen_hotkeys() + [paste_key] else copy_key,
-            "learn_key":             "" if self.learn_key_box.currentData() in self._chosen_hotkeys() + [paste_key, copy_key]
-                                     else self.learn_key_box.currentData(),
+            "learn_keys":            [k for k in core.learn_keys({**self._chosen_cfg(),
+                                                              "learn_keys": [b.currentData() for b in self.learn_key_boxes]})
+                                      if k not in (paste_key, copy_key)],
             "history_days":          int(self.history_box.currentData()),
             "word_samples_days":     int(self.samples_box.currentData()),
             "provider":              pid,
@@ -1387,10 +1407,8 @@ class MainWindow(QMainWindow):
             self._make_pill()
 
     def _all_hotkeys(self):
-        """The dictation hotkeys and the learn key, by name."""
-        learn = self.cfg.get("learn_key") or ""
-        keys = core.hotkeys(self.cfg)
-        return keys + ([learn] if learn in core.KEY_MAP and learn not in keys else [])
+        """The dictation hotkeys and the learn keys, by name."""
+        return core.hotkeys(self.cfg) + core.learn_keys(self.cfg)
 
     def start_listener(self):
         keys = set().union(*(core.KEY_MAP[k] for k in self._all_hotkeys()))
@@ -1473,7 +1491,10 @@ class MainWindow(QMainWindow):
             self._session_toggle = False
         else:
             # Known before the recording starts: the pill shows it in its own colour.
-            self._learn_take = bool(self.cfg.get("learn_key")) and self._hotkey_name() == self.cfg.get("learn_key")
+            name = self._hotkey_name()
+            self._learn_take = name in core.learn_keys(self.cfg)
+            if self._learn_take:
+                self._learn_key_name = name             # the learn window names the key you use
             if self.start_recording():
                 self.recording_active = True
                 self._session_toggle = toggle
@@ -1676,7 +1697,7 @@ class MainWindow(QMainWindow):
                     return
             except RuntimeError:            # closed: Qt has deleted it
                 pass
-        key = (self.cfg.get("learn_key") or "").upper().replace("_", " ")
+        key = (getattr(self, "_learn_key_name", "") or "").upper().replace("_", " ")
         local = core.PROVIDERS.get(self.cfg.get("provider"), {}).get("is_local")
         win = learn.LearnWindow(heard, audio, key, self._learn_recognizer if local else None)
         win.learned.connect(self.learn_word)

@@ -200,6 +200,19 @@ def test_up_to_five_hotkeys_are_saved_without_repeats(app):
     assert dlg.values()["paste_last_key"] == ""                  # a hotkey cannot paste too
 
 
+def test_up_to_three_learn_keys_none_a_dictation_key(app):
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, key="alt", learn_keys=["mic_key"]))
+    boxes = dlg.learn_key_boxes
+    assert len(boxes) == core.MAX_LEARN_KEYS and dlg.values()["learn_keys"] == ["mic_key"]
+    assert [not r.isHidden() for r in dlg.learn_key_rows] == [True, True, False]
+    boxes[1].setCurrentIndex(boxes[1].findData("f8"))
+    boxes[2].setCurrentIndex(boxes[2].findData("alt"))         # the dictation key: left out
+    assert [not r.isHidden() for r in dlg.learn_key_rows] == [True, True, True]
+    assert dlg.values()["learn_keys"] == ["mic_key", "f8"]
+    dlg.mode_boxes[boxes[1]].setCurrentIndex(1)
+    assert dlg.values()["key_modes"]["f8"] == "toggle"
+
+
 def test_each_hotkey_holds_or_toggles_on_its_own(app):
     cfg = dict(core.DEFAULT_CONFIG, key="alt", extra_keys=["mic_key", "caps_lock"], mode="ptt",
                key_modes={"mic_key": "toggle"})
@@ -438,7 +451,7 @@ def test_the_learn_key_dictates_into_a_window_and_more_takes_prove_it(window, ap
     import learn
     kept = []
     monkeypatch.setattr(learn, "save_sample", lambda right, audio: kept.append(right) or "x.wav")
-    window.cfg.update(learn_key="f10", vocabulary="", word_samples_days=30)
+    window.cfg.update(learn_keys=["f10"], vocabulary="", word_samples_days=30)
     window._hotkey_name = lambda: "f10"
 
     def take():
