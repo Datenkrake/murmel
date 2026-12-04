@@ -606,6 +606,7 @@ DE = {
         "des Symbols.",
     "Murmel is already running": "Murmel läuft bereits",
     "Murmel is already running.": "Murmel läuft bereits.",
+    "Murmel is switched off. Turn it on in Krake's Murmel menu.": "Murmel ist ausgeschaltet. Einschalten im Murmel-Menü von Krake.",
 
     # --- core / polish / local_stt messages ----------------------------------
     "Typing failed ({tool} exit {code})": "Tippen fehlgeschlagen ({tool} Exit {code})",

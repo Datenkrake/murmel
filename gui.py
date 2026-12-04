@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Dictate GUI — PyQt6 tray app for voice dictation (Linux, Windows, macOS)."""
+import json
 import math
 import os
 import re
@@ -9,6 +10,7 @@ import sys
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 
 # pythonw.exe, which the Windows Start Menu shortcut uses, starts without a
 # console: sys.stdout and sys.stderr are None, and anything that prints fails.
@@ -2215,7 +2217,10 @@ class MainWindow(QMainWindow):
         self.a_check_update.triggered.connect(lambda: self.check_for_update(by_user=True))
 
         self.tray = None
-        if QSystemTrayIcon.isSystemTrayAvailable():
+        # Started by Krake (the workstation's own tray menu): Krake shows the
+        # menu, so Murmel puts no icon of its own in the notification area.
+        self.krake = KRAKE_FLAG in sys.argv
+        if QSystemTrayIcon.isSystemTrayAvailable() and not self.krake:
             self.tray = QSystemTrayIcon(make_tray_icon(self.cfg), self)
             self.tray.setToolTip(core.APP_NAME)
             menu = QMenu()
@@ -2895,6 +2900,7 @@ class MainWindow(QMainWindow):
             self.cfg["update_last_check"] = time.time()
             core.save_config(self.cfg)
         self._update = update
+        write_krake_status(update)
         if update is not None:
             label = tr("Install update to {version}", version=update.version)
             self.a_update.setText(label)
@@ -2968,6 +2974,11 @@ class MainWindow(QMainWindow):
             self._tell(tr("Update failed: {err}", err=error), "critical", 8000)
             return
         core.log.info("update installed, restarting")
+        if self.krake:
+            # The service restarts Murmel on this exit code; a process
+            # started from here would die with the service's old run.
+            QApplication.exit(KRAKE_RESTART_CODE)
+            return
         if restart:
             # Start the new version once this one has let go of its lock.
             if core.IS_WINDOWS:
@@ -3763,8 +3774,30 @@ class MainWindow(QMainWindow):
         """Minimizing hides into the tray as well, so no taskbar entry stays."""
         super().changeEvent(event)
         if (event.type() == QEvent.Type.WindowStateChange and self.isMinimized()
-                and self.tray is not None and self.tray.isVisible()):
+                and self.hides_to_background()):
             QTimer.singleShot(0, self.hide)
+
+    def hides_to_background(self):
+        """Something brings the window back: its own tray icon, or Krake."""
+        return self.krake or (self.tray is not None and self.tray.isVisible())
+
+    def remote_command(self, command):
+        """A command from another program through the show socket: a second
+        start sends "show", Krake's Murmel menu sends the others."""
+        actions = {
+            "show": self.show_window,
+            "paste-last": lambda: self.paste_last(refocus=True),
+            "copy-last": self.copy_last,
+            "history": self.open_history,
+            "conversations": lambda: self.open_history("conversations"),
+            "check-update": lambda: self.check_for_update(by_user=True),
+            "update": self.install_update,
+        }
+        action = actions.get(command)
+        if action is None:
+            core.log.warning("unknown command on the show socket: %r", command)
+            return
+        action()
 
     def closeEvent(self, event):
         """Closing the window by hand (its X, Alt+F4) hides it into the tray:
@@ -3773,9 +3806,11 @@ class MainWindow(QMainWindow):
         close it without being asked (not spontaneous) and quit for real, and
         so does closing without a tray icon, where nothing would bring the
         window back."""
-        if event.spontaneous() and self.tray is not None and self.tray.isVisible():
+        if event.spontaneous() and self.hides_to_background():
             event.ignore()
             self.hide()
+            if self.krake:
+                return
             if not self.cfg.get("tray_hint_shown"):
                 self.cfg["tray_hint_shown"] = True
                 core.save_config(self.cfg)
@@ -3787,6 +3822,43 @@ class MainWindow(QMainWindow):
 
 
 SHOW_SERVER = "brepper-dictate-show"
+
+# Krake: the workstation's tray menu, which can run Murmel as a systemd user
+# service (murmel.service). It starts Murmel with --krake and switches it On
+# (enabled) or Off (masked).
+KRAKE_FLAG = "--krake"
+KRAKE_SERVICE = "murmel.service"
+KRAKE_RESTART_CODE = 75        # the service restarts Murmel on this exit code
+
+
+def write_krake_status(update):
+    """What Krake's Murmel menu shows besides the fixed items."""
+    if not core.IS_LINUX:
+        return
+    path = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "dictate" / "krake.json"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"update": update.version if update is not None else None}))
+    except OSError as e:
+        core.log.warning("krake status not written: %s", e)
+
+
+def krake_state():
+    """How Krake has Murmel switched: "on", "off", or None when Krake does
+    not manage Murmel on this machine (no murmel.service)."""
+    if not core.IS_LINUX or KRAKE_FLAG in sys.argv:
+        return None
+    try:
+        r = subprocess.run(["systemctl", "--user", "is-enabled", KRAKE_SERVICE],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    state = r.stdout.strip()
+    if state in ("masked", "masked-runtime"):
+        return "off"
+    if state in ("enabled", "enabled-runtime", "static", "indirect", "linked"):
+        return "on"
+    return None
 
 
 def show_server_name():
@@ -3826,9 +3898,27 @@ def listen_for_show(win):
 
     def on_connection():
         conn = server.nextPendingConnection()
-        if conn is not None:
-            conn.disconnected.connect(conn.deleteLater)
-        win.show_window()
+        if conn is None:
+            win.show_window()
+            return
+        # "<command>\n", or plain "show" from an older second start.
+        state = {"buf": b"", "done": False}
+
+        def run():
+            if state["done"]:
+                return
+            state["done"] = True
+            command = state["buf"].decode("utf-8", "ignore").strip() or "show"
+            win.remote_command(command)
+
+        def on_ready():
+            state["buf"] += bytes(conn.readAll())
+            if b"\n" in state["buf"]:
+                run()
+
+        conn.readyRead.connect(on_ready)
+        conn.disconnected.connect(lambda: (on_ready(), run()))
+        conn.disconnected.connect(conn.deleteLater)
 
     server.newConnection.connect(on_connection)
     return server
@@ -3905,6 +3995,19 @@ def main():
     app.aboutToQuit.connect(polish.stop_server)
     i18n.set_language(core.load_config().get("ui_language", "auto"))
     install_qt_translation()
+    krake = krake_state()
+    if krake == "off":
+        # Off in Krake means off: no launcher starts it behind Krake's back.
+        core.notify(tr("Murmel is switched off. Turn it on in Krake's Murmel menu."))
+        sys.exit(0)
+    if krake == "on":
+        # The service is the one Murmel; start it if needed and show it.
+        subprocess.run(["systemctl", "--user", "start", KRAKE_SERVICE], check=False)
+        for _ in range(50):
+            if ask_running_to_show():
+                break
+            time.sleep(0.2)
+        sys.exit(0)
     if not acquire_single_instance_lock():
         if ask_running_to_show():
             sys.exit(0)
@@ -3916,7 +4019,7 @@ def main():
     core.setup_logging()
     core.log.info("started")
     has_tray = QSystemTrayIcon.isSystemTrayAvailable()
-    app.setQuitOnLastWindowClosed(not has_tray)
+    app.setQuitOnLastWindowClosed(not has_tray and KRAKE_FLAG not in sys.argv)
     win = MainWindow()
     win._show_server = listen_for_show(win)
     if not starts_in_tray(sys.argv, win):
@@ -3928,7 +4031,8 @@ def starts_in_tray(argv, win) -> bool:
     """--tray (the login autostart): only the tray icon, no window and no
     taskbar entry. Not before setup is done, and never without a tray icon,
     where nothing would bring the window back."""
-    return "--tray" in argv and win.tray is not None and bool(core.provider_key(win.cfg))
+    return ("--tray" in argv and (win.tray is not None or win.krake)
+            and bool(core.provider_key(win.cfg)))
 
 
 if __name__ == "__main__":
