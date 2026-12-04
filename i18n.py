@@ -184,6 +184,25 @@ DE = {
     "(nothing)": "(nichts)",
     "Ticked: “{heard}” is turned into “{right}” in every dictation.": "Angehakt: „{heard}“ wird in jedem Diktat zu „{right}“.",
     "checking …": "prüfe …",
+    "Words and names Murmel should spell right. A misheard spelling is turned into the word in every dictation.":
+        "Wörter und Namen, die Murmel richtig schreiben soll. Eine falsch gehörte Schreibweise wird in jedem Diktat zum Wort.",
+    "Add a word or phrase, then Enter": "Wort oder Wendung hinzufügen, dann Enter",
+    "Edit as text": "Als Text bearbeiten",
+    "Show as list": "Als Liste zeigen",
+    "No words yet. Teach one with the Learn a word key (Advanced), or add it below.":
+        "Noch keine Wörter. Bring eines mit der Taste Wort lernen bei (Erweitert) oder füge es unten hinzu.",
+    "preferred": "bevorzugt",
+    "Recognition prefers this word a little: its takes came out right more often that way.":
+        "Die Erkennung bevorzugt dieses Wort etwas: seine Aufnahmen kamen so öfter richtig heraus.",
+    "+ spelling": "+ Schreibweise",
+    "Add a way Murmel mishears it; that spelling then becomes “{word}”.":
+        "Eine Schreibweise, wie Murmel es falsch hört; sie wird dann zu „{word}“.",
+    "Forget “{word}” and its spellings": "„{word}“ und seine Schreibweisen vergessen",
+    "heard as:": "gehört als:",
+    "Remove this spelling: “{s}” is no longer turned into “{word}”.":
+        "Diese Schreibweise entfernen: „{s}“ wird nicht mehr zu „{word}“.",
+    "Add a spelling": "Schreibweise hinzufügen",
+    "How Murmel mishears “{word}”:": "Wie Murmel „{word}“ falsch hört:",
     "right when preferred": "richtig mit Vorzug",
     "only the rule fixes it": "nur die Regel hilft",
     "At the bottom": "Unten",

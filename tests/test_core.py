@@ -326,3 +326,11 @@ def test_old_leftovers_go_and_word_samples_follow_their_setting(tmp_path, monkey
     assert not old.exists() and new.exists()
     core.prune_word_samples({})                                    # default: none kept
     assert not new.exists()
+
+
+def test_the_word_list_reads_and_edits_the_vocabulary_text():
+    text = "# mine\nDaten Krake -> Datenkrake\nMurmel\nDatenkrage -> Datenkrake\ndaten krake -> Datenkrake"
+    assert core.vocabulary_words(text) == [("Datenkrake", ["Daten Krake", "Datenkrage"]), ("Murmel", [])]
+    assert core.forget_word(text, "Datenkrake", "Datenkrage") == \
+        "# mine\nDaten Krake -> Datenkrake\nMurmel\ndaten krake -> Datenkrake"
+    assert core.forget_word(text, "Datenkrake") == "# mine\nMurmel"           # the comment stays

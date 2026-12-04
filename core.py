@@ -779,6 +779,46 @@ def vocabulary_terms(cfg):
     return list(dict.fromkeys(parse_vocabulary(cfg.get("vocabulary"))[0]))
 
 
+def _vocab_line(line):
+    """("term", right, None) or ("rule", right, wrong) for a vocabulary line, or None."""
+    line = line.split("#", 1)[0].strip()
+    if not line:
+        return None
+    if "->" in line:
+        wrong, right = (x.strip() for x in line.split("->", 1))
+        return ("rule", right, wrong) if wrong and right else None
+    return ("term", line, None)
+
+
+def vocabulary_words(text):
+    """[(word, [misheard spellings])] in the order the words first appear:
+    the vocabulary as the list in Settings shows it."""
+    out = {}
+    for line in (text or "").splitlines():
+        entry = _vocab_line(line)
+        if entry is None:
+            continue
+        kind, right, wrong = entry
+        spellings = out.setdefault(right, [])
+        if kind == "rule" and wrong.lower() not in (s.lower() for s in spellings):
+            spellings.append(wrong)
+    return list(out.items())
+
+
+def forget_word(text, word, spelling=None):
+    """The vocabulary text without word (its term and its rules), or with
+    only the rule for one misheard spelling of it gone. Other lines and
+    comments stay as they are."""
+    keep = []
+    for line in (text or "").splitlines():
+        entry = _vocab_line(line)
+        if entry is not None and entry[1] == word:
+            if spelling is None or (entry[0] == "rule" and entry[2].lower() == spelling.lower()):
+                continue
+        keep.append(line)
+    return "\n".join(keep)
+
+
 def whisper_prompt(terms):
     """Comma-joined unique terms, cut to PROMPT_MAX_CHARS at a term boundary."""
     out, size = [], 0

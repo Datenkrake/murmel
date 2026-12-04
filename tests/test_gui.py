@@ -500,3 +500,20 @@ def test_a_learned_word_keeps_its_take_only_when_allowed(window, monkeypatch):
     window.learn_word("Krake", ["Kracke"], 3.0, [object()])
     assert kept == ["Krake"] and window.cfg["hotword_bonus"]["Krake"] == 3.0
     assert window.cfg["vocabulary"] == "Murmel\nKracke -> Krake"
+
+
+def test_names_and_terms_is_a_list_that_edits_the_text(app):
+    cfg = dict(core.DEFAULT_CONFIG, vocabulary="Daten Krake -> Datenkrake\nMurmel",
+               hotword_bonus={"Datenkrake": 3.0, "Murmel": 1.5})
+    dlg = gui.SettingsDialog(cfg)
+    wl = dlg.word_list
+    assert [w for w, _ in core.vocabulary_words(dlg.vocab_edit.toPlainText())] == ["Datenkrake", "Murmel"]
+    wl.add_edit.setText("Agent Deck")
+    wl.add_edit.returnPressed.emit()
+    assert dlg.vocab_edit.toPlainText().endswith("Agent Deck")
+    wl._change(core.forget_word(dlg.vocab_edit.toPlainText(), "Murmel"), forget="Murmel")
+    v = dlg.values()
+    assert v["vocabulary"] == "Daten Krake -> Datenkrake\nAgent Deck"
+    assert v["hotword_bonus"] == {"Datenkrake": 3.0}                 # a forgotten word loses its preference
+    wl.as_text.setChecked(True)                                       # the raw text, for anything unusual
+    assert not dlg.vocab_edit.isHidden() and wl.scroll.isHidden()

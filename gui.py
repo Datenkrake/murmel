@@ -371,7 +371,8 @@ class SettingsDialog(QDialog):
             "\"Wrong -> Right\" is replaced in every transcript, whole words, any case,\n"
             "also offline. \"#\" starts a comment."
         ))
-        self.vocab_edit.setFixedHeight(96)
+        self.vocab_edit.setFixedHeight(140)
+        self._bonus = dict(cfg.get("hotword_bonus") or {})    # the list may forget words and their preference
 
         self.history_box = QComboBox()
         for d in history.RETENTION_CHOICES:
@@ -399,9 +400,11 @@ class SettingsDialog(QDialog):
         f2 = QFormLayout()
         f2.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self._section(f2, tr("Names and terms"))
-        f2.addRow(self._note(tr("One per line (optional). Fixes words the recognizer spells by sound. "
-                                "\"Wrong -> Right\" replaces a word in every transcript.")))
-        f2.addRow(self.vocab_edit)
+        f2.addRow(self._note(tr("Words and names Murmel should spell right. A misheard spelling is turned "
+                                "into the word in every dictation.")))
+        import learn
+        self.word_list = learn.WordList(self.vocab_edit, self._bonus)
+        f2.addRow(self.word_list)
         v.addLayout(f2)
         v.addStretch()
         return page
@@ -748,6 +751,8 @@ class SettingsDialog(QDialog):
             "model":                 self.model_box.currentData(),
             "threshold":             float(self.threshold_box.value()),
             "vocabulary":            self.vocab_edit.toPlainText().strip(),
+            "hotword_bonus":         {w: b for w, b in self._bonus.items()
+                                      if w in core.parse_vocabulary(self.vocab_edit.toPlainText())[0]},
             "local_stt_num_threads": int(self.local_threads_box.value()),
         }
 

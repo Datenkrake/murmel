@@ -22,7 +22,8 @@ import time
 
 from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPen
-from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout,
+                             QWidget)
 
 import core
 import overlay
@@ -344,3 +345,145 @@ def choose_bonus(needs):
         if count > best_count:
             best, best_count = step, count
     return best
+
+
+class WordList(QWidget):
+    """Settings > General > Names and terms: the learned words as a list.
+
+    The vocabulary text (a QPlainTextEdit, which "Edit as text" shows) stays
+    the one source: every change here rewrites its lines (core.forget_word,
+    core.learn_vocabulary), so comments and lines written by hand survive.
+    One row per word: the word, "preferred" when recognition prefers it, its
+    misheard spellings as chips that remove their rule, a button to add one,
+    and one to forget the word."""
+
+    def __init__(self, text_edit, bonus: dict, parent=None):
+        super().__init__(parent)
+        import theme
+        self._theme = theme
+        self.text = text_edit
+        self.bonus = bonus
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(6)
+        self.box = QWidget()
+        self.lines = QVBoxLayout(self.box)
+        self.lines.setContentsMargins(0, 0, 6, 0)
+        self.lines.setSpacing(4)
+        self.scroll = QScrollArea()
+        self.scroll.setWidget(self.box)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.scroll.setMaximumHeight(240)
+        v.addWidget(self.scroll)
+        add = QHBoxLayout()
+        self.add_edit = QLineEdit()
+        self.add_edit.setPlaceholderText(tr("Add a word or phrase, then Enter"))
+        self.add_edit.returnPressed.connect(self._add_word)
+        add.addWidget(self.add_edit, 1)
+        self.as_text = QPushButton(tr("Edit as text"))
+        self.as_text.setCheckable(True)
+        self.as_text.toggled.connect(self._show_text)
+        add.addWidget(self.as_text)
+        v.addLayout(add)
+        v.addWidget(text_edit)
+        text_edit.hide()
+        self.refresh()
+
+    def refresh(self):
+        while self.lines.count():
+            item = self.lines.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        words = core.vocabulary_words(self.text.toPlainText())
+        if not words:
+            empty = QLabel(tr("No words yet. Teach one with the Learn a word key (Advanced), or add it below."))
+            empty.setWordWrap(True)
+            empty.setStyleSheet(self._theme.caption_css())
+            self.lines.addWidget(empty)
+        for word, spellings in words:
+            self.lines.addWidget(self._row(word, spellings))
+        self.lines.addStretch()
+        # As tall as the rows, up to 240 px; then it scrolls.
+        rows = [self.lines.itemAt(j).widget() for j in range(self.lines.count())]
+        self.scroll.setFixedHeight(min(240, 8 + sum(w.sizeHint().height() + 4 for w in rows if w is not None)))
+
+    def _row(self, word, spellings):
+        t = self._theme
+        row = QWidget()
+        row.setObjectName("wordRow")
+        row.setStyleSheet(f"QWidget#wordRow {{ background: {t.SURFACE}; border: 1px solid {t.LINE};"
+                          f" border-radius: {t.RADIUS['field']}px; }}")
+        v = QVBoxLayout(row)
+        v.setContentsMargins(10, 6, 6, 6)
+        v.setSpacing(4)
+        top = QHBoxLayout()
+        name = QLabel(word)
+        name.setStyleSheet(f"font-weight: 600; color: {t.TEXT}; background: transparent; border: none;")
+        top.addWidget(name)
+        if word in self.bonus:
+            badge = QLabel(tr("preferred"))
+            badge.setToolTip(tr("Recognition prefers this word a little: its takes came out right more often that way."))
+            badge.setStyleSheet(f"color: {t.SIGNAL}; background: {t.SIGNAL_SOFT}; border-radius: 7px;"
+                                " padding: 0 7px; font-size: 11px; border: none;")
+            badge.setFixedHeight(18)
+            top.addWidget(badge)
+        top.addStretch()
+        flat = (f"QPushButton {{ background: transparent; border: none; color: {t.TEXT_MUTED};"
+                f" padding: 2px 8px; min-height: 0; font-size: 12px; }}"
+                f" QPushButton:hover {{ color: {t.TEXT}; background: {t.SURFACE_HIGH}; border-radius: 8px; }}")
+        plus = QPushButton(tr("+ spelling"))
+        plus.setStyleSheet(flat)
+        plus.setToolTip(tr("Add a way Murmel mishears it; that spelling then becomes “{word}”.", word=word))
+        plus.clicked.connect(lambda: self._add_spelling(word))
+        top.addWidget(plus)
+        drop = QPushButton("✕")
+        drop.setStyleSheet(flat)
+        drop.setToolTip(tr("Forget “{word}” and its spellings", word=word))
+        drop.clicked.connect(lambda: self._change(core.forget_word(self.text.toPlainText(), word), forget=word))
+        top.addWidget(drop)
+        v.addLayout(top)
+        if spellings:
+            chips = QHBoxLayout()
+            chips.setSpacing(6)
+            arrow = QLabel(tr("heard as:"))
+            arrow.setStyleSheet(f"color: {t.TEXT_MUTED}; font-size: 12px; background: transparent; border: none;")
+            chips.addWidget(arrow)
+            for s in spellings:
+                chip = QPushButton(f"{s}  ×")
+                chip.setToolTip(tr("Remove this spelling: “{s}” is no longer turned into “{word}”.", s=s, word=word))
+                chip.setStyleSheet(f"QPushButton {{ background: {t.SURFACE_HIGH}; color: {t.TEXT_MUTED};"
+                                   " border: none; border-radius: 10px; padding: 2px 10px; font-size: 12px; }}")
+                chip.clicked.connect(lambda _=False, s=s: self._change(
+                    core.forget_word(self.text.toPlainText(), word, s)))
+                chips.addWidget(chip)
+            chips.addStretch()
+            v.addLayout(chips)
+        return row
+
+    def _change(self, text, forget=None):
+        self.text.setPlainText(text)
+        if forget is not None:
+            self.bonus.pop(forget, None)
+        self.refresh()
+
+    def _add_word(self):
+        word = core.clean_heard(self.add_edit.text())
+        if word:
+            self._change(core.learn_vocabulary(self.text.toPlainText(), word))
+            self.add_edit.clear()
+
+    def _add_spelling(self, word):
+        from PyQt6.QtWidgets import QInputDialog
+        s, ok = QInputDialog.getText(self, tr("Add a spelling"),
+                                     tr("How Murmel mishears “{word}”:", word=word))
+        if ok and core.clean_heard(s):
+            self._change(core.learn_vocabulary(self.text.toPlainText(), word, [s]))
+
+    def _show_text(self, on):
+        self.text.setVisible(on)
+        self.scroll.setVisible(not on)
+        self.add_edit.setVisible(not on)
+        self.as_text.setText(tr("Show as list") if on else tr("Edit as text"))
+        if not on:
+            self.refresh()
