@@ -1,7 +1,8 @@
 """The pill at the bottom of the screen while a dictation runs.
 
-Recording: bars that move with the microphone level. Transcribing: a light
-that runs along the bars until the text is out. Then it fades away.
+Milk glass with thin dark waves. Recording: the waves rise with the
+microphone level and breathe when it is quiet. Transcribing: one pulse runs
+across until the text is out. Then the pill fades away.
 
 It never takes the focus (an X11 override-redirect window that lets every
 click through), so the text still goes to the window you dictate into. It
@@ -11,15 +12,19 @@ import math
 import time
 
 from PyQt6.QtCore import QPropertyAnimation, QRectF, Qt, QTimer
-from PyQt6.QtGui import QColor, QGuiApplication, QPainter
+from PyQt6.QtGui import QBrush, QColor, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QWidget
 
-import theme
 
-WIDTH, HEIGHT = 112, 34
+WIDTH, HEIGHT = 124, 34
 MARGIN = 28           # px above the bottom of the work area (the panel stays free)
-BARS = 9
-BAR_W, BAR_GAP = 4, 4
+GLASS = (246, 247, 250, 135)   # milk glass: whitish, see-through
+EDGE = (255, 255, 255, 190)    # its bright rim
+OUTLINE = (0, 0, 0, 38)        # a faint dark line around it, for light windows below
+INK = (26, 28, 34)             # the waves
+POINTS = 56                    # per wave
+# The waves: (cycles across the pill, speed, phase, opacity, line width)
+WAVES = ((1.5, 5.2, 0.0, 235, 1.7), (2.2, -3.9, 1.3, 150, 1.2), (3.0, 6.6, 2.4, 95, 1.0))
 FPS = 40
 FADE_MS = 140
 ATTACK, RELEASE = 0.55, 0.12   # how fast the bars follow a louder / a quieter sound
@@ -105,34 +110,41 @@ class DictationPill(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen)
-        bg = QColor(theme.INK)
-        bg.setAlpha(200)
-        p.setBrush(bg)
-        p.drawRoundedRect(QRectF(0.5, 0.5, WIDTH - 1, HEIGHT - 1), HEIGHT / 2, HEIGHT / 2)
+        r = HEIGHT / 2
+        p.setPen(QPen(QColor(*OUTLINE), 1.0))
+        p.setBrush(QColor(*GLASS))
+        p.drawRoundedRect(QRectF(0.5, 0.5, WIDTH - 1, HEIGHT - 1), r, r)
+        p.setPen(QPen(QColor(*EDGE), 1.0))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(QRectF(1.5, 1.5, WIDTH - 3, HEIGHT - 3), r - 1, r - 1)
 
         t = time.monotonic() - self._since
-        total = BARS * BAR_W + (BARS - 1) * BAR_GAP
-        x0 = (WIDTH - total) / 2
-        mid = HEIGHT / 2
-        top = HEIGHT - 14                    # the tallest a bar gets
-        accent = QColor(theme.SIGNAL)
-        for i in range(BARS):
-            # A bell over the bars, each with its own wobble: speech looks alive,
-            # silence settles into a row of dots.
-            centre = 1.0 - abs(i - (BARS - 1) / 2) / ((BARS - 1) / 2) * 0.55
-            if self._state == "busy":
-                # A light runs along the bars while the text is being made.
-                run = (t * 1.6) % 1.6 - 0.3
-                glow = max(0.0, 1.0 - abs(i / (BARS - 1) - run) * 4)
-                h = BAR_W + glow * 8
-                c = QColor(accent)
-                c.setAlphaF(0.35 + 0.65 * glow)
-            else:
-                wobble = 0.55 + 0.45 * math.sin(t * 9.0 + i * 1.7)
-                h = BAR_W + (top - BAR_W) * self._level * centre * wobble
-                c = accent
-            p.setBrush(c)
-            x = x0 + i * (BAR_W + BAR_GAP)
-            p.drawRoundedRect(QRectF(x, mid - h / 2, BAR_W, h), BAR_W / 2, BAR_W / 2)
+        left, right = r * 0.8, WIDTH - r * 0.8      # the waves stay clear of the round ends
+        mid, room = HEIGHT / 2, HEIGHT / 2 - 6
+        busy = self._state == "busy"
+        if busy:
+            run = (t * 0.9) % 1.4 - 0.2              # where the pulse is, 0..1 across
+            amp = 0.35
+        else:
+            breath = 0.05 + 0.03 * math.sin(t * 2.2)
+            amp = max(self._level, breath)
+        for cycles, speed, phase, alpha, width in WAVES:
+            path = QPainterPath()
+            for j in range(POINTS + 1):
+                u = j / POINTS
+                if busy:
+                    env = math.exp(-((u - run) / 0.13) ** 2)
+                else:
+                    env = math.sin(math.pi * u) ** 2       # tapers to a point at both ends
+                y = mid + room * amp * env * math.sin(2 * math.pi * cycles * u + speed * t + phase)
+                x = left + (right - left) * u
+                path.lineTo(x, y) if j else path.moveTo(x, y)
+            # The line fades out towards the ends: a wave coming out of the glass.
+            fade = QLinearGradient(left, 0, right, 0)
+            for at, a in ((0.0, 0), (0.22, alpha), (0.78, alpha), (1.0, 0)):
+                c = QColor(*INK)
+                c.setAlpha(a)
+                fade.setColorAt(at, c)
+            p.setPen(QPen(QBrush(fade), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawPath(path)
         p.end()
