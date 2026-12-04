@@ -51,6 +51,26 @@ def test_hp_macro_release_order_does_not_matter():
     assert el.translate(ev(el.KEY_F23, 0), held) == core.COPILOT_KEY
 
 
+def test_keychron_mic_macro_is_the_mic_key():
+    held = set()
+    # Keychron K8 Pro: Meta down, C down ... Meta up, C up
+    assert el.translate(ev(ecodes.KEY_LEFTMETA, 1), held) == keyboard.Key.cmd_l
+    assert el.translate(ev(ecodes.KEY_C, 1), held) == core.MIC_KEY
+    assert el.translate(ev(ecodes.KEY_LEFTMETA, 0), held) == keyboard.Key.cmd_l
+    assert el.translate(ev(ecodes.KEY_C, 0), held) == core.MIC_KEY
+    assert held == set()
+    assert core.MIC_KEY in core.KEY_MAP["mic_key"]
+
+
+def test_plain_c_and_shift_super_c_are_not_the_mic_key():
+    held = set()
+    assert el.translate(ev(ecodes.KEY_C, 1), held) == el._OtherKey(ecodes.KEY_C)
+    assert el.translate(ev(ecodes.KEY_C, 0), held) == el._OtherKey(ecodes.KEY_C)
+    for code in (ecodes.KEY_LEFTMETA, ecodes.KEY_LEFTSHIFT):
+        el.translate(ev(code, 1), held)
+    assert el.translate(ev(ecodes.KEY_C, 1), held) == el._OtherKey(ecodes.KEY_C)
+
+
 def test_bare_f23_is_dropped():
     assert el.translate(ev(el.KEY_F23, 1), set()) is None
     assert el.translate(ev(el.KEY_F23, 1), {ecodes.KEY_LEFTSHIFT}) is None

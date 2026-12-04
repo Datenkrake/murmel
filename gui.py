@@ -43,7 +43,6 @@ import i18n
 import phone_link
 import pie
 import polish
-import star_ask
 import store_consent
 import theme
 import updater
@@ -579,6 +578,17 @@ class SettingsDialog(QDialog):
         i = self.key_box.findData(cfg.get("key", core.DEFAULT_CONFIG["key"]))
         self.key_box.setCurrentIndex(max(i, 0))
         self.form.addRow(tr("Hotkey:"), self.key_box)
+        # A second key that does the same, for a key only some keyboards have.
+        self.key2_box = QComboBox()
+        self.key2_box.addItem(tr("None"), "")
+        for k in core.KEY_MAP:
+            if not core.IS_LINUX and k in core.EVDEV_ONLY_KEYS:
+                continue
+            self.key2_box.addItem(k.upper().replace("_", " "), k)
+        self.key2_box.setCurrentIndex(max(self.key2_box.findData(cfg.get("key2") or ""), 0))
+        self.key2_box.setToolTip(tr("A second hotkey that works just like the first, for example the\n"
+                                    "microphone key of a Keychron keyboard (MIC KEY)."))
+        self.form.addRow(tr("Also with:"), self.key2_box)
 
         # Only offered with Caps Lock as hotkey: otherwise every press would
         # also toggle Caps Lock and the typed text would come out in capitals.
@@ -1564,8 +1574,9 @@ class SettingsDialog(QDialog):
             self._switch_polish_on()
             pc["polish_enabled"] = self.pl_enabled.isChecked()
         return {
-            "paste_last_key":        "" if paste_key == hotkey else paste_key,
-            "copy_last_key":         "" if copy_key in (hotkey, paste_key) else copy_key,
+            "key2":                  "" if self.key2_box.currentData() == hotkey else self.key2_box.currentData(),
+            "paste_last_key":        "" if paste_key in (hotkey, self.key2_box.currentData()) else paste_key,
+            "copy_last_key":         "" if copy_key in (hotkey, self.key2_box.currentData(), paste_key) else copy_key,
             "history_days":          int(self.history_box.currentData()),
             "update_feed":           self.update_feed_edit.text().strip(),
             "provider":              pid,
@@ -2244,7 +2255,6 @@ class MainWindow(QMainWindow):
         # The update gets a line of its own, so the header keeps its width.
         # Hidden, it takes no room (no empty row, no gap).
         v.addWidget(self.update_btn, 0, Qt.AlignmentFlag.AlignRight)
-        self._build_star_box(v)
 
         # A long info line wraps instead of widening the window (StatusLabel
         # for the status above it).
@@ -2546,7 +2556,7 @@ class MainWindow(QMainWindow):
         # The parts of the line, set apart by dots instead of runs of spaces.
         self.info_label.setText(re.sub(r"\s{3,}", INFO_SEPARATOR, tr(
             "Mode: {mode}     Hotkey: {key}     Model: {model}{thr}{pol}",
-            mode=mode_name, key=self.cfg["key"].upper(), model=self.cfg["model"], thr=thr_str, pol=pol,
+            mode=mode_name, key=" / ".join(k.upper().replace("_", " ") for k in (self.cfg["key"], self.cfg.get("key2")) if k), model=self.cfg["model"], thr=thr_str, pol=pol,
         )).strip(" ·"))
 
     def retranslate(self):
@@ -2728,10 +2738,10 @@ class MainWindow(QMainWindow):
         self._start_polish_if_needed()
 
     def start_listener(self):
-        keys = core.KEY_MAP.get(self.cfg["key"])
+        keys = set(core.KEY_MAP.get(self.cfg["key"], ())) | set(core.KEY_MAP.get(self.cfg.get("key2") or "", ()))
         if not keys:
             return
-        self._target_keys = set(keys)
+        self._target_keys = keys
         paste_keys = core.KEY_MAP.get(self.cfg.get("paste_last_key") or "", set())
         copy_keys = core.KEY_MAP.get(self.cfg.get("copy_last_key") or "", set())
 
@@ -3852,73 +3862,6 @@ class MainWindow(QMainWindow):
         self.bridge.transcribed.emit(text, raw, mode_name)
         self._remember(text, raw, secs, ctx, mode_name)
 
-    # ------------------------------------------------------------------ a star on GitHub, asked once
-    def _build_star_box(self, v):
-        """One quiet line below the header, hidden until star_ask says so.
-        It never takes the focus: the dictation may be on its way into
-        another window."""
-        self.star_box = QFrame()
-        self.star_box.setObjectName("starBox")
-        self.star_box.setStyleSheet(theme.card_css("QFrame#starBox", theme.SIGNAL_SOFT))
-        self.star_box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        box = QVBoxLayout(self.star_box)
-        sp = theme.SPACE
-        box.setContentsMargins(sp["l"], sp["m"], sp["l"], sp["m"])
-        box.setSpacing(sp["s"])
-        self.star_label = QLabel()
-        self.star_label.setWordWrap(True)
-        # Wraps instead of widening the main window.
-        self.star_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        box.addWidget(self.star_label)
-        row = QHBoxLayout()
-        row.setSpacing(sp["s"])
-        row.addStretch()
-        self.star_no_btn = QPushButton(tr("No thanks"))
-        self.star_later_btn = QPushButton(tr("Later"))
-        self.star_yes_btn = QPushButton(tr("Star on GitHub"))
-        self.star_yes_btn.setDefault(True)          # the green button
-        for b, choice in ((self.star_no_btn, "no"), (self.star_later_btn, "later"), (self.star_yes_btn, "star")):
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            b.clicked.connect(lambda _=False, c=choice: self._star_answer(c))
-            row.addWidget(b)
-        box.addLayout(row)
-        self.star_box.setVisible(False)
-        v.addWidget(self.star_box)
-        try:
-            if star_ask.visible():
-                self._show_star(notify=False)       # asked before the last quit, not answered yet
-        except Exception:
-            core.log.exception("star_ask")
-
-    def _count_for_star(self, text):
-        """After a dictation of this PC (GUI thread). Never in the way of
-        the dictation: any failure is only logged."""
-        try:
-            if star_ask.count(history.word_count(text)):
-                self._show_star(notify=True)
-        except Exception:
-            core.log.exception("star_ask")
-
-    def _show_star(self, notify):
-        again = star_ask.load()["state"] == star_ask.SHOWN_AGAIN
-        self.star_label.setText(tr("You have dictated more than {words} words with Murmel. Murmel is free and "
-                                   "open source; if you like it, a star on GitHub helps others find it.",
-                                   words=f"{star_ask.WORDS:,}".replace(",", "." if i18n.language() == "de" else ",")))
-        self.star_later_btn.setVisible(not again)   # the second time is the last
-        self.star_box.setVisible(True)
-        if notify:
-            self.on_notify(tr("Enjoying Murmel? A star on GitHub helps others find it. See the main window."),
-                           "normal", 8000)
-
-    def _star_answer(self, choice):
-        try:
-            star_ask.answer(choice)
-            if choice == "star":
-                QDesktopServices.openUrl(QUrl(star_ask.URL))
-        except Exception:
-            core.log.exception("star_ask")
-        self.star_box.setVisible(False)
-
     def _remember(self, text, raw, secs, ctx, mode_name):
         """Add the dictation to the history (worker thread; a full disk must
         not cost the dictation, which is already on its way)."""
@@ -4004,8 +3947,6 @@ class MainWindow(QMainWindow):
         self._history_win.activateWindow()
 
     def on_transcribed(self, text, raw="", mode_name=""):
-        if text:
-            QTimer.singleShot(0, lambda t=text: self._count_for_star(t))   # after the text is on its way
         target, self._answer_target = self._answer_target, None
         if text and target is not None and not target.gone:
             # Dictated into an answer window: the words go into its follow-up field,

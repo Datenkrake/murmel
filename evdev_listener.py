@@ -14,6 +14,12 @@ to the callback as the single core.COPILOT_KEY sentinel:
     Copilot key. The Super and Shift events themselves pass through as usual;
     the GUI does not let them cancel a recording.
 
+The microphone key of Keychron keyboards (verified on a K8 Pro) is the
+firmware macro Super+C, held for as long as the key is: Super down, C down
+... Super up, C up. C pressed while Super (and no Shift) is down is reported
+as core.MIC_KEY, and so is the release of that C. A Super+C typed by hand
+counts as the mic key as well.
+
 Requires:
   - python3-evdev
   - membership in group `input` (sudo usermod -a -G input $USER; re-login)
@@ -30,11 +36,14 @@ import evdev
 from evdev import ecodes
 from pynput import keyboard
 
-from core import COPILOT_KEY
+from core import COPILOT_KEY, MIC_KEY
 
 KEY_ASSISTANT = 0x247   # spelled out: python3-evdev may predate the symbol
 KEY_F23 = getattr(ecodes, "KEY_F23", 0xC1)
 _HP_COPILOT_MODS = {ecodes.KEY_LEFTMETA, ecodes.KEY_LEFTSHIFT}
+_SUPER = {ecodes.KEY_LEFTMETA, ecodes.KEY_RIGHTMETA}
+_SHIFT = {ecodes.KEY_LEFTSHIFT, ecodes.KEY_RIGHTSHIFT}
+_MIC_DOWN = "mic"   # marker in `held` while a C pressed as the mic key is down
 
 _KEY_MAP = {
     ecodes.KEY_LEFTCTRL:   keyboard.Key.ctrl_l,
@@ -149,11 +158,20 @@ def no_access_reason():
 def translate(ev, held):
     """The key a pressed or released EV_KEY event stands for, or None when the
     event is to be dropped. `held` is the set of codes currently down; it is
-    updated here and exists to recognise HP's Copilot macro (Super+Shift+F23)."""
+    updated here and exists to recognise HP's Copilot macro (Super+Shift+F23)
+    and Keychron's mic macro (Super+C)."""
     if ev.value == 1:
         held.add(ev.code)
     else:
         held.discard(ev.code)
+    if ev.code == ecodes.KEY_C:
+        if ev.value == 1 and held & _SUPER and not held & _SHIFT:
+            held.add(_MIC_DOWN)
+            return MIC_KEY
+        if ev.value == 0 and _MIC_DOWN in held:
+            # Keychron lets Super up before C: the C decides.
+            held.discard(_MIC_DOWN)
+            return MIC_KEY
     if ev.code == KEY_F23:
         if ev.value == 1:
             # The press counts only as the Copilot key; a bare F23 does not exist

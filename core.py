@@ -169,6 +169,9 @@ def pin_mac_keyboard_layout():
 # Sentinel for the Copilot key, like the ("mouse", ...) tuples below: it has
 # no pynput equivalent and only the evdev listener can deliver it.
 COPILOT_KEY = ("key", "copilot")
+# Sentinel for the microphone key of Keychron keyboards (K8 Pro and others),
+# which the firmware sends as the macro Super+C; evdev only, like the Copilot key.
+MIC_KEY = ("key", "mic")
 
 
 def _keys(*names):
@@ -211,12 +214,14 @@ KEY_MAP.update({
     # KEY_ASSISTANT; HP laptops send the firmware macro Super+Shift+F23. The
     # evdev listener reports both as this one sentinel (see evdev_listener).
     "copilot":       {COPILOT_KEY},
+    # The microphone key of Keychron keyboards: the firmware macro Super+C.
+    "mic_key":       {MIC_KEY},
 })
 # A key this platform does not have is not offered as a hotkey.
 KEY_MAP = {name: keys for name, keys in KEY_MAP.items() if keys}
 
 # Hotkeys the pynput backend (everything but Linux-evdev) cannot deliver.
-EVDEV_ONLY_KEYS = {"mouse_task", "copilot"}
+EVDEV_ONLY_KEYS = {"mouse_task", "copilot", "mic_key"}
 
 DEFAULT_CONFIG = {
     "provider":              FRESH_PROVIDER,
@@ -224,6 +229,8 @@ DEFAULT_CONFIG = {
     "openai_api_key":        "",   # OpenAI key
     "mode":                  "ptt",
     "key":                   "ctrl",   # hold Ctrl (either one); shortcuts with it cancel
+    "key2":                  "",       # a second hotkey that does the same ("" none), e.g. the
+                                       # Keychron mic key next to a key every keyboard has
     "model":                 PROVIDERS[FRESH_PROVIDER]["default_model"],
     "threshold":             2.0,   # seconds; a shorter hold is discarded
     "output_method":         "paste",  # how the text reaches the window: paste | type (key presses)

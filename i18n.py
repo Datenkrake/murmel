@@ -62,6 +62,9 @@ DE = {
     "Toggle (tap to start, tap to stop)": "Umschalten (tippen für Start, tippen für Stopp)",
     "Mode:": "Modus:",
     "Hotkey:": "Hotkey:",
+    "Also with:": "Auch mit:",
+    "A second hotkey that works just like the first, for example the\nmicrophone key of a Keychron keyboard (MIC KEY).":
+        "Eine zweite Taste, die genauso funktioniert wie die erste, zum Beispiel die\nMikrofontaste einer Keychron-Tastatur (MIC KEY).",
     "Model:": "Modell:",
     "Local model:": "Lokales Modell:",
     "sherpa-onnx CPU thread count. 4 = best latency/resource balance on\n"
@@ -1265,11 +1268,4 @@ DE = {
         "Angehakte Teile laufen auf dem Arbeitsplatz, die anderen auf diesem Computer.",
     "The server lists models but does not answer a request: {err}":
         "Der Server listet Modelle, beantwortet aber keine Anfrage: {err}",
-    # A star on GitHub, asked once (star_ask.py)
-    "You have dictated more than {words} words with Murmel. Murmel is free and open source; if you like it, a star on GitHub helps others find it.":
-        "Du hast mit Murmel schon mehr als {words} Wörter diktiert. Murmel ist kostenlos und Open Source; wenn es dir gefällt, hilft ein Stern auf GitHub anderen, es zu finden.",
-    "Enjoying Murmel? A star on GitHub helps others find it. See the main window.":
-        "Gefällt dir Murmel? Ein Stern auf GitHub hilft anderen, es zu finden. Mehr im Hauptfenster.",
-    "Star on GitHub": "Stern auf GitHub geben",
-    "No thanks": "Nein danke",
 }
