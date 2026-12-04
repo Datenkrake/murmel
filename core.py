@@ -182,6 +182,7 @@ DEFAULT_CONFIG = {
     "trailing_space":        True,  # a space after each dictation, so the next one does not stick to it
     "pill":                  "bottom",  # the animated pill while dictating: bottom | top | off
     "duck":                  "lower",   # other sound while dictating: off | lower | mute (duck.py)
+    "echo_cancel":           False,     # take the computer's own sound out of the mic (echo.py)
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
     "ui_language":           "auto",   # auto (system) | en | de
     # Names and terms, one per line. Cloud providers get them as the Whisper
@@ -644,6 +645,29 @@ class Recorder:
             preroll = int(PREROLL_SECONDS * SAMPLE_RATE)
             while self._ring_len - len(self._ring[0]) >= preroll:
                 self._ring_len -= len(self._ring.popleft())
+
+    def use_source(self, name):
+        """Record from this PipeWire source from now on; None: the default one.
+        The ALSA plugin reads PIPEWIRE_NODE when the stream opens, so it reopens."""
+        if (name or None) == os.environ.get("PIPEWIRE_NODE"):
+            return
+        if name:
+            os.environ["PIPEWIRE_NODE"] = name
+        else:
+            os.environ.pop("PIPEWIRE_NODE", None)
+        if sd is None:
+            return
+        old, self._stream = self._stream, None
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                log.exception("closing the input stream failed")
+        with self.lock:
+            self._ring.clear()
+            self._ring_len = 0
+        self._open()
+        log.info("recording from %s", name or "the default microphone")
 
     def _open(self):
         stream = sd.InputStream(

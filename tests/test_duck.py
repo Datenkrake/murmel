@@ -85,3 +85,21 @@ def test_after_a_crash_the_next_start_puts_the_sound_back(pulse):
     duck.recover()
     duck.wait()
     assert pulse.streams[7]["volume"] == [50000, 50000] and not duck.STATE.exists()
+
+
+def test_the_recorder_records_from_the_clean_source_and_back(monkeypatch):
+    import core
+    monkeypatch.setattr(core, "sd", None)
+    monkeypatch.delenv("PIPEWIRE_NODE", raising=False)
+    rec = core.Recorder()
+    rec.use_source("murmel_clean_mic")
+    assert core.os.environ["PIPEWIRE_NODE"] == "murmel_clean_mic"
+    rec.use_source(None)
+    assert "PIPEWIRE_NODE" not in core.os.environ
+
+
+def test_the_echo_canceller_is_off_until_asked_for():
+    import core
+    import echo
+    assert core.DEFAULT_CONFIG["echo_cancel"] is False
+    assert "monitor.mode = true" in echo.CONFIG and echo.SOURCE in echo.CONFIG

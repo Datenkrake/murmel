@@ -213,6 +213,13 @@ DE = {
     "Turn it down": "Leiser stellen",
     "Mute it": "Stummschalten",
     "Leave it": "Nicht ändern",
+    "Take the computer's own sound out of the microphone": "Den eigenen Ton des Computers aus dem Mikrofon herausrechnen",
+    "Echo cancellation, for laptop speakers and the built-in microphone.\n"
+    "Speakerphones and headsets do this themselves. While loud sound plays\n"
+    "it can cut into your voice too: if words go missing, turn it off.":
+        "Echounterdrückung, für Laptop-Lautsprecher und das eingebaute Mikrofon.\n"
+        "Freisprecher und Headsets machen das selbst. Bei lautem Ton kann sie\n"
+        "auch deine Stimme beschneiden: Fehlen Wörter, schalte sie aus.",
     "Music, videos and calls while you dictate. Each gets its\n"
     "volume back when you let go; one you change meanwhile keeps yours.":
         "Musik, Videos und Anrufe, während du diktierst. Beim Loslassen\n"

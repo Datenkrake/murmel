@@ -58,6 +58,7 @@ def window(app, monkeypatch, tmp_path):
     monkeypatch.setattr(gui.duck, "duck", lambda mode: ducks.append(mode))
     monkeypatch.setattr(gui.duck, "restore", lambda: ducks.append("restore"))
     monkeypatch.setattr(gui.duck, "recover", lambda: None)
+    monkeypatch.setattr(gui.echo, "start", lambda: False)        # never a real canceller
     typed = []
     monkeypatch.setattr(core, "type_text", lambda text, app="", method="paste": typed.append(text))
     transcribed = []
@@ -215,6 +216,14 @@ def test_up_to_three_learn_keys_none_a_dictation_key(app):
     assert dlg.values()["learn_keys"] == ["mic_key", "f8"]
     dlg.mode_boxes[boxes[1]].setCurrentIndex(1)
     assert dlg.values()["key_modes"]["f8"] == "toggle"
+
+
+def test_sound_settings_are_saved(app):
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG))
+    assert dlg.values()["duck"] == "lower" and dlg.values()["echo_cancel"] is False
+    dlg.duck_box.setCurrentIndex(dlg.duck_box.findData("mute"))
+    dlg.echo_box.setChecked(True)
+    assert (dlg.values()["duck"], dlg.values()["echo_cancel"]) == ("mute", True)
 
 
 def test_each_hotkey_holds_or_toggles_on_its_own(app):

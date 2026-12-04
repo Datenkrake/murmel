@@ -24,6 +24,7 @@ from pynput import keyboard, mouse
 import capslock
 import core
 import duck
+import echo
 import history
 import i18n
 import theme
@@ -308,6 +309,12 @@ class SettingsDialog(QDialog):
         self.duck_box.setToolTip(tr("Music, videos and calls while you dictate. Each gets its\n"
                                     "volume back when you let go; one you change meanwhile keeps yours."))
         self.form.addRow(tr("Other sound:"), self.duck_box)
+        self.echo_box = QCheckBox(tr("Take the computer's own sound out of the microphone"))
+        self.echo_box.setChecked(bool(cfg.get("echo_cancel", False)))
+        self.echo_box.setToolTip(tr("Echo cancellation, for laptop speakers and the built-in microphone.\n"
+                                    "Speakerphones and headsets do this themselves. While loud sound plays\n"
+                                    "it can cut into your voice too: if words go missing, turn it off."))
+        self.form.addRow("", self.echo_box)
 
         self._section(self.form, tr("Speech recognition"))
         self.provider_box = QComboBox()
@@ -777,6 +784,7 @@ class SettingsDialog(QDialog):
             "key_modes":             self._key_modes(),
             "pill":                  self.pill_box.currentData(),
             "duck":                  self.duck_box.currentData(),
+            "echo_cancel":           self.echo_box.isChecked(),
             "mode":                  self._key_modes().get(self.key_box.currentData(), "ptt"),
             "key":                   self.key_box.currentData(),
             "model":                 self.model_box.currentData(),
@@ -1145,6 +1153,7 @@ class MainWindow(QMainWindow):
         self.cfg = core.load_config()
         self._select_local_model()
         self.recorder = core.Recorder()
+        self._apply_echo_cancel()
         self.bridge = Bridge()
         self.bridge.hotkey_press.connect(self.on_press)
         self.bridge.hotkey_release.connect(self.on_release)
@@ -1402,7 +1411,10 @@ class MainWindow(QMainWindow):
         dlg.tabs.setCurrentIndex(tab)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             old_lang = i18n.language()
+            old_echo = bool(self.cfg.get("echo_cancel"))
             self.cfg.update(dlg.values())
+            if bool(self.cfg.get("echo_cancel")) != old_echo:
+                self._apply_echo_cancel()
             core.save_config(self.cfg)
             self._select_local_model()
             if not history.enabled(self.cfg):
@@ -1417,6 +1429,26 @@ class MainWindow(QMainWindow):
             self.update_info()
             self._preload_local_if_needed()
             self._make_pill()
+
+    def _apply_echo_cancel(self):
+        """Start or stop the echo canceller as the settings say (echo.py)."""
+        if not self.cfg.get("echo_cancel"):
+            echo.stop()
+            self.recorder.use_source(None)
+        elif echo.start():
+            self._wait_for_clean_mic(25)
+
+    def _wait_for_clean_mic(self, tries):
+        """The canceller's source shows up a moment after it starts; then record from it."""
+        if not self.cfg.get("echo_cancel") or not echo.running():
+            return
+        if echo.ready():
+            self.recorder.use_source(echo.SOURCE)
+        elif tries:
+            QTimer.singleShot(200, lambda: self._wait_for_clean_mic(tries - 1))
+        else:
+            core.log.warning("echo canceller started, but its source never showed; using the plain microphone")
+            echo.stop()
 
     def _all_hotkeys(self):
         """The dictation hotkeys and the learn keys, by name."""
@@ -2117,7 +2149,9 @@ def main():
     win._show_server = listen_for_show(win)
     if not starts_in_tray(sys.argv, win):
         win.show()
-    sys.exit(app.exec())
+    code = app.exec()
+    echo.stop()                     # also ends with Murmel on its own, even after a crash
+    sys.exit(code)
 
 
 def starts_in_tray(argv, win) -> bool:
