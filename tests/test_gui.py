@@ -438,7 +438,7 @@ def test_the_learn_key_dictates_into_a_window_and_enter_learns_it(window, app, m
     import learn
     kept = []
     monkeypatch.setattr(learn, "save_sample", lambda right, audio: kept.append(right) or "x.wav")
-    window.cfg.update(learn_key="f10", vocabulary="")
+    window.cfg.update(learn_key="f10", vocabulary="", word_samples_days=30)
     window._hotkey_name = lambda: "f10"
     window.on_press()                                   # toggle: tap to start, tap to stop
     window.on_release()
@@ -465,3 +465,25 @@ def test_esc_in_the_learn_window_learns_nothing(app):
     assert win.edit.text() == "Murmel"
     win.keyPressEvent(type("E", (), {"key": lambda self: gui.Qt.Key.Key_Escape})())
     assert got == [] and not win.isVisible()
+
+
+def test_privacy_has_its_own_page_with_history_and_word_recordings(app):
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, history_days=7, word_samples_days=0))
+    assert dlg.tabs.tabText(gui.SettingsDialog.TAB_PRIVACY) == "Privacy"
+    assert dlg.history_box.currentData() == 7 and dlg.samples_box.currentData() == 0
+    dlg.history_box.setCurrentIndex(dlg.history_box.findData(0))           # off
+    dlg.samples_box.setCurrentIndex(dlg.samples_box.findData(30))
+    v = dlg.values()
+    assert v["history_days"] == 0 and v["word_samples_days"] == 30
+
+
+def test_a_learned_word_keeps_its_take_only_when_allowed(window, monkeypatch):
+    import learn
+    kept = []
+    monkeypatch.setattr(learn, "save_sample", lambda right, audio: kept.append(right))
+    window.cfg.update(word_samples_days=0, vocabulary="")
+    window.learn_word("Murmel", "Murmel", None)
+    assert kept == [] and window.cfg["vocabulary"] == "Murmel"
+    window.cfg["word_samples_days"] = 30
+    window.learn_word("Krake", "Krake", None)
+    assert kept == ["Krake"]

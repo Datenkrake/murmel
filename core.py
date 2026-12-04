@@ -199,6 +199,8 @@ DEFAULT_CONFIG = {
     # correct what was heard; Enter learns it (learn_vocabulary). "" = none.
     "learn_key":             "",
     "hotword_bonus":         {},       # learned phrase -> the bonus its samples needed (local_stt)
+    # Days to keep the takes of learned words (WORDS_DIR): 0 none, -1 forever.
+    "word_samples_days":     0,
 }
 
 
@@ -706,27 +708,40 @@ def to_wav_bytes(audio):
     return buf
 
 
-FAILED_DIR = LOG_PATH.parent / "failed"
-# Pictures of the windows gathered for a dictation into a terminal: their
-# paths are typed after the text, for Claude Code, Pi & co. to read them.
-SHOTS_DIR = LOG_PATH.parent / "shots"
-SHOTS_KEEP_S = 24 * 3600
-FAILED_KEEP = 3
+# Recordings are never kept, except the takes of learned words while
+# "word_samples_days" says so (Settings > Privacy). Files that Brepper or an
+# older Murmel left behind go at the start (forget_leftovers).
+WORDS_DIR = DATA_DIR / "words"
+LEFTOVERS = (STATE_DIR / "failed", STATE_DIR / "shots", STATE_DIR / "star_ask.json", STATE_DIR / "krake.json")
 
 
-def keep_failed_audio(audio):
-    """Save a recording that held sound but came back empty, so the failure
-    can be replayed. Only the newest FAILED_KEEP files are kept."""
-    try:
-        import time
-        FAILED_DIR.mkdir(parents=True, exist_ok=True)
-        path = FAILED_DIR / time.strftime("%Y%m%d-%H%M%S.wav")
-        path.write_bytes(to_wav_bytes(audio).getvalue())
-        for old in sorted(FAILED_DIR.glob("*.wav"))[:-FAILED_KEEP]:
-            old.unlink()
-        log.info("kept failed recording as %s", path)
-    except Exception:
-        log.exception("could not keep failed recording")
+def forget_leftovers():
+    """Delete what older versions kept: failed recordings, window pictures,
+    the star request's note."""
+    for path in LEFTOVERS:
+        try:
+            if path.is_dir():
+                shutil.rmtree(path)
+                log.info("deleted %s, left by an older version", path)
+            elif path.exists():
+                path.unlink()
+        except OSError:
+            log.exception("could not delete %s", path)
+
+
+def prune_word_samples(cfg, now=None):
+    """Delete the takes of learned words older than "word_samples_days"
+    (0: all of them; -1: none)."""
+    days = int(cfg.get("word_samples_days", 0))
+    if days < 0 or not WORDS_DIR.is_dir():
+        return
+    cutoff = (now or time.time()) - days * 86400
+    for f in WORDS_DIR.glob("*.wav"):
+        try:
+            if days == 0 or f.stat().st_mtime < cutoff:
+                f.unlink()
+        except OSError:
+            log.exception("could not delete a word sample")
 
 
 # ---------------------------------------------------------------------------

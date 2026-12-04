@@ -148,6 +148,24 @@ DE = {
     "     Min hold: {thr}s": "     Mindestens halten: {thr}s",
     "Hotkey: {key}     Model: {model}{thr}": "Hotkey: {key}     Modell: {model}{thr}",
     "Hold": "Halten",
+    "Privacy": "Privatsphäre",
+    "Everything Murmel keeps stays on this computer. With the local model,\nyour voice and your words never leave it.":
+        "Alles, was Murmel aufbewahrt, bleibt auf diesem Computer. Mit dem lokalen Modell\nverlassen ihn weder deine Stimme noch deine Worte.",
+    "Dictation history": "Diktat-Verlauf",
+    "The text of each dictation with its time, program and window title, for\nthe history window and its statistics. Off deletes it at once.":
+        "Der Text jedes Diktats mit Zeit, Programm und Fenstertitel, für das\nVerlaufsfenster und seine Statistik. Aus löscht ihn sofort.",
+    "Delete now": "Jetzt löschen",
+    "Recordings of learned words": "Aufnahmen gelernter Wörter",
+    "The take of each word you teach Murmel, to check it again later.\nLearning works without them.":
+        "Die Aufnahme jedes Worts, das du Murmel beibringst, um es später erneut zu prüfen.\nLernen funktioniert auch ohne sie.",
+    "Keep recordings:": "Aufnahmen behalten:",
+    "Don't keep them": "Nicht behalten",
+    "Never kept": "Nie aufbewahrt",
+    "Your dictations as sound: a recording lives in memory only until its text\nis out. The log notes times and lengths, never what you said.":
+        "Deine Diktate als Ton: eine Aufnahme lebt nur im Arbeitsspeicher, bis ihr Text\ndraußen ist. Das Log notiert Zeiten und Längen, nie, was du gesagt hast.",
+    "Where": "Wo",
+    "History: {history}\nRecordings of learned words: {words}\nSettings and Names and terms: {config}\nLog: {log}":
+        "Verlauf: {history}\nAufnahmen gelernter Wörter: {words}\nEinstellungen und Namen und Begriffe: {config}\nLog: {log}",
     "Learn a word:": "Wort lernen:",
     "Dictate a word or a short phrase with this key: Murmel shows what it\nheard, you correct it if needed, and Enter teaches it to Murmel.":
         "Diktiere mit dieser Taste ein Wort oder eine kurze Wendung: Murmel zeigt, was es\ngehört hat, du korrigierst es bei Bedarf, und Enter bringt es Murmel bei.",
@@ -260,6 +278,7 @@ DE = {
     "Off — store nothing (deletes the history)": "Aus — nichts speichern (löscht den Verlauf)",
     "Keep everything": "Alles behalten",
     "{n} days": "{n} Tage",
+    "1 day": "1 Tag",
     "Every dictation is kept on this computer: time, program, the text as spoken\n"
     "and as written, for search, copying and statistics. Nothing leaves the machine.":
         "Jedes Diktat bleibt auf diesem Computer: Zeit, Programm, der Text wie gesprochen\n"

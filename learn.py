@@ -111,8 +111,9 @@ def slug(text: str) -> str:
 
 def save_sample(right: str, audio) -> str:
     """Keeps the take of a learned word (WAV, on this computer only), for
-    checking it again later. Returns the path."""
-    folder = core.DATA_DIR / "words"
+    checking it again later; only while Settings > Privacy says so
+    (core.prune_word_samples deletes them). Returns the path."""
+    folder = core.WORDS_DIR
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{slug(right)}-{time.strftime('%Y%m%d-%H%M%S')}.wav"
     path.write_bytes(core.to_wav_bytes(audio).getvalue())

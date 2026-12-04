@@ -170,7 +170,7 @@ class SettingsDialog(QDialog):
     _dl_fraction = pyqtSignal(object)   # 0..1, or None while the total is unknown
     _dl_done = pyqtSignal(bool, str)
 
-    TAB_GENERAL, TAB_ADVANCED = range(2)
+    TAB_GENERAL, TAB_PRIVACY, TAB_ADVANCED = range(3)
 
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
@@ -198,6 +198,7 @@ class SettingsDialog(QDialog):
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._scroll(self._build_general_page()), tr("General"))
+        self.tabs.addTab(self._scroll(self._build_privacy_page()), tr("Privacy"))
         self.tabs.addTab(self._scroll(self._build_advanced_page()), tr("Advanced"))
 
         # A button on a page is as wide as its words, not as the page (theme: pills).
@@ -376,7 +377,7 @@ class SettingsDialog(QDialog):
         self.history_box = QComboBox()
         for d in history.RETENTION_CHOICES:
             label = (tr("Off — store nothing (deletes the history)") if d == 0
-                     else tr("Keep everything") if d < 0 else tr("{n} days", n=d))
+                     else tr("Keep everything") if d < 0 else tr("1 day") if d == 1 else tr("{n} days", n=d))
             self.history_box.addItem(label, d)
         i = self.history_box.findData(history.days(cfg))
         self.history_box.setCurrentIndex(i if i >= 0 else self.history_box.findData(history.DEFAULT_DAYS))
@@ -384,6 +385,12 @@ class SettingsDialog(QDialog):
             "Every dictation is kept on this computer: time, program, the text as spoken\n"
             "and as written, for search, copying and statistics. Nothing leaves the machine."
         ))
+        self.samples_box = QComboBox()
+        for d in history.RETENTION_CHOICES:
+            label = (tr("Don't keep them") if d == 0
+                     else tr("Keep everything") if d < 0 else tr("1 day") if d == 1 else tr("{n} days", n=d))
+            self.samples_box.addItem(label, d)
+        self.samples_box.setCurrentIndex(max(self.samples_box.findData(int(cfg.get("word_samples_days", 0))), 0))
 
     def _build_general_page(self):
         page = QWidget()
@@ -396,11 +403,60 @@ class SettingsDialog(QDialog):
         f2.addRow(self._note(tr("One per line (optional). Fixes words the recognizer spells by sound. "
                                 "\"Wrong -> Right\" replaces a word in every transcript.")))
         f2.addRow(self.vocab_edit)
-        self._section(f2, tr("History"))
-        f2.addRow(tr("Keep history:"), self.history_box)
         v.addLayout(f2)
         v.addStretch()
         return page
+
+    # ------------------------------------------------------------------ Privacy
+    def _build_privacy_page(self):
+        """What Murmel keeps, where, and for how long; all of it on this computer."""
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.addWidget(self._note(tr("Everything Murmel keeps stays on this computer. With the local model,\n"
+                                  "your voice and your words never leave it."), muted=False))
+        f = QFormLayout()
+        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+
+        self._section(f, tr("Dictation history"))
+        f.addRow(self._note(tr("The text of each dictation with its time, program and window title, for\n"
+                               "the history window and its statistics. Off deletes it at once.")))
+        row = QHBoxLayout()
+        row.addWidget(self.history_box, 1)
+        clear_history = QPushButton(tr("Delete now"))
+        clear_history.clicked.connect(self._delete_history_now)
+        row.addWidget(clear_history)
+        f.addRow(tr("Keep history:"), row)
+
+        self._section(f, tr("Recordings of learned words"))
+        f.addRow(self._note(tr("The take of each word you teach Murmel, to check it again later.\n"
+                               "Learning works without them.")))
+        row = QHBoxLayout()
+        row.addWidget(self.samples_box, 1)
+        clear_samples = QPushButton(tr("Delete now"))
+        clear_samples.clicked.connect(self._delete_samples_now)
+        row.addWidget(clear_samples)
+        f.addRow(tr("Keep recordings:"), row)
+
+        self._section(f, tr("Never kept"))
+        f.addRow(self._note(tr("Your dictations as sound: a recording lives in memory only until its text\n"
+                               "is out. The log notes times and lengths, never what you said.")))
+        self._section(f, tr("Where"))
+        f.addRow(self._note(tr("History: {history}\nRecordings of learned words: {words}\n"
+                               "Settings and Names and terms: {config}\nLog: {log}",
+                               history=history.HISTORY_PATH, words=core.WORDS_DIR,
+                               config=core.CONFIG_PATH, log=core.LOG_PATH)))
+        v.addLayout(f)
+        v.addStretch()
+        return page
+
+    def _delete_history_now(self):
+        history.clear()
+        main = self.parent()
+        if main is not None and hasattr(main, "_on_history_changed"):
+            main._on_history_changed()
+
+    def _delete_samples_now(self):
+        core.prune_word_samples({"word_samples_days": 0})
 
     # ------------------------------------------------------------------ Advanced
     def _build_advanced_rows(self):
@@ -682,6 +738,7 @@ class SettingsDialog(QDialog):
             "learn_key":             "" if self.learn_key_box.currentData() in self._chosen_hotkeys() + [paste_key, copy_key]
                                      else self.learn_key_box.currentData(),
             "history_days":          int(self.history_box.currentData()),
+            "word_samples_days":     int(self.samples_box.currentData()),
             "provider":              pid,
             "api_key":               self._keys.get("groq", ""),
             "openai_api_key":        self._keys.get("openai", ""),
@@ -1205,6 +1262,8 @@ class MainWindow(QMainWindow):
 
         self.pill = None
         self._make_pill()
+        core.forget_leftovers()
+        core.prune_word_samples(self.cfg)
         self.set_status("ready", tr("Ready"))
         self.update_info()
         self.start_listener()
@@ -1314,6 +1373,7 @@ class MainWindow(QMainWindow):
             if not history.enabled(self.cfg):
                 history.clear()
                 self._on_history_changed()
+            core.prune_word_samples(self.cfg)
             i18n.set_language(self.cfg.get("ui_language", "auto"))
             if i18n.language() != old_lang:
                 install_qt_translation()
@@ -1550,14 +1610,10 @@ class MainWindow(QMainWindow):
         try:
             text = core.transcribe(audio, self.cfg, live=live)
         except Exception as e:
-            # A network error, HTTP 5xx or a recognizer that failed to load:
-            # the case where the audio matters most, so it is kept too (#12).
+            # A network error, HTTP 5xx or a recognizer that failed to load.
+            # The recording is not kept anywhere (no recordings are).
             core.log.exception("transcribe failed: %.1fs audio, peak %d", secs, peak)
-            kept = ""
-            if peak >= SILENT_PEAK:
-                core.keep_failed_audio(audio)
-                kept = tr(" — recording kept in {dir}", dir=core.FAILED_DIR)
-            self.bridge.error.emit(f"{e}{kept}")
+            self.bridge.error.emit(str(e))
             return
         core.log.info("transcribed %.1fs audio, peak %d, %d chars in %.2fs (%d pieces during the take)",
                       secs, peak, len(text or ""), time.monotonic() - t0, live.pieces if live else 0)
@@ -1570,7 +1626,6 @@ class MainWindow(QMainWindow):
                 why = "microphone was silent"
             else:
                 why = "no speech recognised"
-                core.keep_failed_audio(audio)
             core.log.info("nothing transcribed (%.1fs): %s", secs, why)
             if learn:
                 self.bridge.learn.emit("", audio)       # the window opens anyway: type it
@@ -1619,10 +1674,11 @@ class MainWindow(QMainWindow):
         core.save_config(self.cfg)
         core.log.info("learned a phrase of %d words%s", len(right.split()),
                       " (heard differently: rule added)" if core.clean_heard(heard) not in ("", right) else "")
-        try:
-            learn.save_sample(right, audio)
-        except OSError:
-            core.log.exception("could not keep the sample of a learned word")
+        if int(self.cfg.get("word_samples_days", 0)) != 0:      # Settings > Privacy
+            try:
+                learn.save_sample(right, audio)
+            except OSError:
+                core.log.exception("could not keep the sample of a learned word")
         if core.PROVIDERS.get(self.cfg.get("provider"), {}).get("is_local"):
             threading.Thread(target=self._check_learned, args=(right, audio), daemon=True).start()
 

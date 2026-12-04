@@ -24,7 +24,7 @@ import core
 
 HISTORY_PATH = core.STATE_DIR / "history.jsonl"
 DEFAULT_DAYS = 30
-RETENTION_CHOICES = (0, 7, 30, 90, 365, -1)   # what Settings offers; 0 off, -1 forever
+RETENTION_CHOICES = (0, 1, 7, 30, 90, 365, -1)   # what Settings offers; 0 off, -1 forever
 SOURCE_PC, SOURCE_PHONE = "pc", "phone"
 SOURCES = (SOURCE_PC, SOURCE_PHONE)
 TYPING_WPM = 40          # "time saved": typing at this speed against speaking

@@ -1,4 +1,5 @@
 import json
+import os
 import time
 
 import pytest
@@ -119,16 +120,6 @@ def test_run_watching_folder_unknown_total(tmp_path):
 
 
 # --- failed recordings -------------------------------------------------------
-
-def test_keep_failed_audio_keeps_newest_three(tmp_path, monkeypatch):
-    import numpy as np
-    monkeypatch.setattr(core, "FAILED_DIR", tmp_path)
-    counter = iter(range(100))
-    monkeypatch.setattr(core.time, "strftime", lambda fmt: f"{next(counter):04d}.wav")
-    for _ in range(5):
-        core.keep_failed_audio(np.zeros((160, 1), dtype=np.int16))
-    assert sorted(p.name for p in tmp_path.glob("*.wav")) == ["0002.wav", "0003.wav", "0004.wav"]
-
 
 def test_letters_the_keyboard_lacks_are_pasted_instead_of_typed(monkeypatch):
     """Typing goes key by key: ł on a German keyboard would vanish."""
@@ -301,3 +292,27 @@ def test_the_check_prefers_a_word_only_when_that_makes_its_take_right():
     assert learn.find_bonus(r, None, "Datenkrake") == 3.0                  # the smallest that works
     assert r.asked == ["", "Datenkrake :1.5", "Datenkrake :3"]
     assert learn.find_bonus(Rec(99), None, "Datenkrake") is None           # only the rule helps
+
+
+def test_old_leftovers_go_and_word_samples_follow_their_setting(tmp_path, monkeypatch):
+    failed, star = tmp_path / "failed", tmp_path / "star_ask.json"
+    failed.mkdir()
+    (failed / "x.wav").write_bytes(b"RIFF")
+    star.write_text("{}")
+    monkeypatch.setattr(core, "LEFTOVERS", (failed, star, tmp_path / "never-there"))
+    core.forget_leftovers()
+    assert not failed.exists() and not star.exists()
+
+    words = tmp_path / "words"
+    words.mkdir()
+    monkeypatch.setattr(core, "WORDS_DIR", words)
+    old, new = words / "a-old.wav", words / "b-new.wav"
+    for f in (old, new):
+        f.write_bytes(b"RIFF")
+    os.utime(old, (time.time() - 10 * 86400,) * 2)
+    core.prune_word_samples({"word_samples_days": -1})            # forever: both stay
+    assert old.exists() and new.exists()
+    core.prune_word_samples({"word_samples_days": 7})
+    assert not old.exists() and new.exists()
+    core.prune_word_samples({})                                    # default: none kept
+    assert not new.exists()

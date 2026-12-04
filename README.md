@@ -26,6 +26,9 @@ Windows and macOS). What it changes:
   what Murmel heard, all selected. Type the right spelling over it (or keep it) and press Enter.
   Murmel adds a "heard -> right" rule, keeps the take, and checks on it whether also preferring the
   word in recognition helps; only words where it does are preferred, so the rest stays fast.
+- **Private by default.** Recordings of your dictations are never stored; *Settings → Privacy*
+  shows what is kept (the text history, recordings of learned words if you want them), where, and
+  for how long, with Off and Delete now for each.
 - **A pill while you dictate.** A small milk-glass pill above the panel in the middle of the
   screen: thin dark waves rise with your voice, after you let go one pulse runs across until the
   text is in, then it fades. It never takes the focus. *Settings → Indicator*: bottom, top or off.
