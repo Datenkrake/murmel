@@ -132,9 +132,12 @@ def download_model(progress_cb: Optional[Callable[[str], None]] = None,
 class LocalRecognizer:
     """Wraps sherpa_onnx.OfflineRecognizer with async load + warmup + decode lock."""
 
-    def __init__(self, num_threads: int, model: str = ""):
+    def __init__(self, num_threads: int, model: str = "", biased: bool = False):
+        """biased: decode with beam search, which can prefer the learned
+        words (hotwords); a little slower, so only while there are any."""
         self.num_threads = num_threads
         self.model = _known(model)
+        self.biased = biased
         self._recognizer = None
         self._decode_lock = threading.Lock()
         self._ready = threading.Event()
@@ -153,7 +156,9 @@ class LocalRecognizer:
                 tokens=str(folder / "tokens.txt"),
                 model_type="nemo_transducer",
                 num_threads=self.num_threads,
-                decoding_method="greedy_search",
+                **({"decoding_method": "modified_beam_search", "max_active_paths": BEAM_PATHS,
+                    "hotwords_score": HOTWORD_SCORE, "modeling_unit": "bpe", "bpe_vocab": bpe_vocab(self.model)}
+                   if self.biased else {"decoding_method": "greedy_search"}),
             )
             # Warmup: two 1-second silences. First real decode is ~2x slower
             # without this, and the user is waiting on the first one.
@@ -212,13 +217,28 @@ class LocalRecognizer:
     def _decode(self, chunk: np.ndarray) -> str:
         return self._result(chunk).text.strip()
 
-    def _result(self, chunk: np.ndarray):
+    def transcribe_with(self, audio: np.ndarray, hotwords: str) -> str:
+        """Decode with these hotwords instead of the learned ones (the check
+        after learning a word); only on a biased recognizer."""
+        self._ready.wait()
+        if self._recognizer is None:
+            raise RuntimeError(f"local recognizer failed to load: {self._load_error}")
+        audio = audio.reshape(-1)
+        if audio.dtype != np.float32:
+            audio = audio.astype(np.float32) / 32768.0
+        with self._decode_lock:
+            return self._result(audio, hotwords).text.strip()
+
+    def _result(self, chunk: np.ndarray, hotwords: Optional[str] = None):
         # Quiet input (speech around -45 dBFS, peak ~0.03) comes back empty
         # as a whole; the same audio raised to a peak of 0.5 decodes in full.
         peak = float(np.abs(chunk).max()) if len(chunk) else 0.0
         if 0.0 < peak < TARGET_PEAK:
             chunk = chunk * min(TARGET_PEAK / peak, MAX_GAIN)
-        s = self._recognizer.create_stream()
+        if self.biased:
+            s = self._recognizer.create_stream(_hotwords if hotwords is None else hotwords)
+        else:
+            s = self._recognizer.create_stream()
         s.accept_waveform(TARGET_SR, chunk)
         self._recognizer.decode_stream(s)
         return s.result
@@ -314,8 +334,9 @@ def _get(slot: int, num_threads: int) -> LocalRecognizer:
     in use (select) changed: sherpa-onnx fixes both when it loads."""
     with _instance_lock:
         rec = _instances[slot]
-        if rec is None or rec.num_threads != num_threads or rec.model != _current:
-            rec = _instances[slot] = LocalRecognizer(num_threads)
+        if (rec is None or rec.num_threads != num_threads or rec.model != _current
+                or rec.biased != bool(_hotwords)):
+            rec = _instances[slot] = LocalRecognizer(num_threads, biased=bool(_hotwords))
         return rec
 
 
@@ -429,3 +450,44 @@ def next_cut(samples: np.ndarray, piece_s: float = LIVE_PIECE_S) -> Optional[int
         return None
     marks = [m for m in pauses(samples) if lo <= m <= len(samples) - edge]
     return marks[-1] if marks else None
+
+
+# ---------------------------------------------------------------------------
+# Learned words (hotwords): the recognizer can prefer them a little. Measured
+# with Parakeet: clearly spoken other words stay as they are up to a bonus of
+# 8, so the risk is low; whether a word gains is checked on its own take when
+# it is learned (learn.find_bonus), and only words that gain are preferred.
+# Preferring needs beam search (10-25 % slower), so it runs only then.
+HOTWORD_SCORE = 2.0
+HOTWORD_STEPS = (1.5, 3.0, 4.5, 6.0)
+BEAM_PATHS = 4
+
+_hotwords = ""           # sherpa-onnx hotwords text, one phrase per line: "Datenkrake :3"
+
+
+def bpe_vocab(model: str = "") -> str:
+    """The model's pieces as a SentencePiece vocabulary, so sherpa-onnx can
+    split a learned word into them itself. The model ships only tokens.txt;
+    the order of its pieces stands in for their scores."""
+    model = _known(model)
+    path = model_dir(model).parent / f"{MODELS[model]['dir']}.bpe.vocab"
+    if not path.exists():
+        lines = []
+        for line in (model_dir(model) / "tokens.txt").read_text(encoding="utf-8").splitlines():
+            piece, _, idx = line.rpartition(" ")
+            if piece:
+                lines.append(f"{piece}\t{-float(idx):.1f}")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return str(path)
+
+
+def hotwords_text(words) -> str:
+    """words: (phrase, bonus) pairs -> the hotwords text for sherpa-onnx."""
+    return "\n".join(f"{' '.join(p.split())} :{b:g}" for p, b in words if p and p.strip())
+
+
+def set_hotwords(words) -> None:
+    """The preferred words for every decode from now on; switching between
+    none and some rebuilds the recognizers (beam search or not)."""
+    global _hotwords
+    _hotwords = hotwords_text(words)

@@ -160,6 +160,8 @@ class Bridge(QObject):
     paste_last = pyqtSignal()
     copy_last = pyqtSignal()
     history_changed = pyqtSignal()
+    learn = pyqtSignal(str, object)         # what a take with the learn key heard, its audio
+    learned_bonus = pyqtSignal(str, object) # a learned phrase, the preference its take needed (or None)
 
 
 class SettingsDialog(QDialog):
@@ -431,6 +433,11 @@ class SettingsDialog(QDialog):
         self.copy_key_box.setToolTip(tr("Copies the last dictation to the clipboard.\n"
                                         "The program you type into receives this key as well."))
         f.addRow(tr("Copy last dictation:"), self.copy_key_box)
+        # Dictates like a hotkey; then a window confirms or corrects the words (learn.py).
+        self.learn_key_box = self._key_choice(cfg.get("learn_key", ""))
+        self.learn_key_box.setToolTip(tr("Dictate a word or a short phrase with this key: Murmel shows what it\n"
+                                         "heard, you correct it if needed, and Enter teaches it to Murmel."))
+        f.addRow(tr("Learn a word:"), self._with_mode(self.learn_key_box))
 
         self._section(f, tr("Speech recognition"))
         self.local_threads_box = QSpinBox()
@@ -502,8 +509,8 @@ class SettingsDialog(QDialog):
     def _key_modes(self):
         """Hold or toggle of every chosen hotkey, by its name."""
         out = {}
-        for box in [self.key_box] + self.extra_key_boxes:
-            k = box.currentData()
+        for box in [self.key_box] + self.extra_key_boxes + [getattr(self, "learn_key_box", None)]:
+            k = box.currentData() if box is not None else ""
             if k and k not in out:
                 out[k] = self.mode_boxes[box].currentData()
         return out
@@ -672,6 +679,8 @@ class SettingsDialog(QDialog):
             "extra_keys":            self._chosen_hotkeys()[1:],
             "paste_last_key":        "" if paste_key in self._chosen_hotkeys() else paste_key,
             "copy_last_key":         "" if copy_key in self._chosen_hotkeys() + [paste_key] else copy_key,
+            "learn_key":             "" if self.learn_key_box.currentData() in self._chosen_hotkeys() + [paste_key, copy_key]
+                                     else self.learn_key_box.currentData(),
             "history_days":          int(self.history_box.currentData()),
             "provider":              pid,
             "api_key":               self._keys.get("groq", ""),
@@ -1055,6 +1064,8 @@ class MainWindow(QMainWindow):
         self.bridge.paste_last.connect(lambda: self.paste_last())
         self.bridge.copy_last.connect(lambda: self.copy_last())
         self.bridge.history_changed.connect(self._on_history_changed)
+        self.bridge.learn.connect(self.on_learn)
+        self.bridge.learned_bonus.connect(self._on_learned_bonus)
         self._caps_lock = threading.Lock()       # Caps Lock follows the recording (capslock.py)
         self._caps_want = False
         self._caps_busy = False
@@ -1239,7 +1250,7 @@ class MainWindow(QMainWindow):
             return
         if not local_stt.model_installed():
             return
-        local_stt.preload(int(self.cfg.get("local_stt_num_threads", local_stt.DEFAULT_THREADS)))
+        local_stt.preload(core.use_local_model(self.cfg))
 
     def first_run(self):
         """Nothing can recognise speech yet: three short steps (welcome.py);
@@ -1312,13 +1323,19 @@ class MainWindow(QMainWindow):
             self._preload_local_if_needed()
             self._make_pill()
 
+    def _all_hotkeys(self):
+        """The dictation hotkeys and the learn key, by name."""
+        learn = self.cfg.get("learn_key") or ""
+        keys = core.hotkeys(self.cfg)
+        return keys + ([learn] if learn in core.KEY_MAP and learn not in keys else [])
+
     def start_listener(self):
-        keys = set().union(*(core.KEY_MAP[k] for k in core.hotkeys(self.cfg)))
+        keys = set().union(*(core.KEY_MAP[k] for k in self._all_hotkeys()))
         if not keys:
             return
         self._target_keys = keys
         # Keys that toggle (tap to start, tap to stop); the others are held.
-        toggle_keys = set().union(*(core.KEY_MAP[n] for n in core.hotkeys(self.cfg)
+        toggle_keys = set().union(*(core.KEY_MAP[n] for n in self._all_hotkeys()
                                     if core.key_mode(self.cfg, n) == "toggle"))
         paste_keys = core.KEY_MAP.get(self.cfg.get("paste_last_key") or "", set())
         copy_keys = core.KEY_MAP.get(self.cfg.get("copy_last_key") or "", set())
@@ -1394,6 +1411,7 @@ class MainWindow(QMainWindow):
         elif self.start_recording():
             self.recording_active = True
             self._session_toggle = toggle
+            self._learn_take = bool(self.cfg.get("learn_key")) and self._hotkey_name() == self.cfg.get("learn_key")
 
     SUPER_MASK_KEY = "F24"
 
@@ -1447,7 +1465,7 @@ class MainWindow(QMainWindow):
     def _hotkey_name(self) -> str:
         """Which of the hotkeys the listener saw last, by its name in Settings."""
         k = self._last_hotkey
-        return next((n for n in core.hotkeys(self.cfg) if k in core.KEY_MAP[n]), "?")
+        return next((n for n in self._all_hotkeys() if k in core.KEY_MAP[n]), "?")
 
     def on_release(self, toggle_key=False):
         self.key_held = False
@@ -1501,7 +1519,8 @@ class MainWindow(QMainWindow):
         take = self.recorder.detach()
         live = self._end_live()
         # The window that has the focus now is the one that gets the text.
-        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, live), daemon=True).start()
+        learn, self._learn_take = getattr(self, "_learn_take", False), False
+        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, live, learn), daemon=True).start()
 
     def _discard_take(self):
         live = self._end_live()
@@ -1509,7 +1528,7 @@ class MainWindow(QMainWindow):
             live.cancel()
         self.recorder.finish(self.recorder.detach())
 
-    def _stop_and_transcribe_worker(self, take, live=None):
+    def _stop_and_transcribe_worker(self, take, live=None, learn=False):
         # The window that has the focus now is the one that gets the text
         # (for the history), read while the trailing audio comes in.
         t = time.monotonic()
@@ -1553,7 +1572,13 @@ class MainWindow(QMainWindow):
                 why = "no speech recognised"
                 core.keep_failed_audio(audio)
             core.log.info("nothing transcribed (%.1fs): %s", secs, why)
-            self.bridge.transcribed.emit("")
+            if learn:
+                self.bridge.learn.emit("", audio)       # the window opens anyway: type it
+            else:
+                self.bridge.transcribed.emit("")
+            return
+        if learn:
+            self.bridge.learn.emit(text, audio)          # not typed: confirmed in learn.py first
             return
         # On one line: a line break would be an Enter in a console and send half a sentence.
         text = " ".join(text.split())
@@ -1574,6 +1599,54 @@ class MainWindow(QMainWindow):
     def _on_history_changed(self):
         if self._history_win is not None and self._history_win.isVisible():
             self._history_win.refresh()
+
+    # ------------------------------------------------------------------ learning words (learn.py)
+    def on_learn(self, heard, audio):
+        """A take with the learn key: show what was heard, to confirm or correct."""
+        import learn
+        self.set_status("ready", tr("Ready"))
+        win = learn.LearnWindow(heard)
+        win.learned.connect(lambda right, was: self.learn_word(right, was, audio))
+        self._learn_win = win
+        win.open()
+
+    def learn_word(self, right, heard, audio):
+        """Enter in the learn window: the word goes under Names and terms, its
+        take is kept, and a check finds how strongly to prefer it."""
+        import learn
+        vocab = core.learn_vocabulary(self.cfg.get("vocabulary", ""), right, heard)
+        self.cfg["vocabulary"] = vocab
+        core.save_config(self.cfg)
+        core.log.info("learned a phrase of %d words%s", len(right.split()),
+                      " (heard differently: rule added)" if core.clean_heard(heard) not in ("", right) else "")
+        try:
+            learn.save_sample(right, audio)
+        except OSError:
+            core.log.exception("could not keep the sample of a learned word")
+        if core.PROVIDERS.get(self.cfg.get("provider"), {}).get("is_local"):
+            threading.Thread(target=self._check_learned, args=(right, audio), daemon=True).start()
+
+    def _check_learned(self, right, audio):
+        """Does preferring the word help its own take? A recognizer of its own
+        (beam search), loaded for the check and dropped after it."""
+        import learn
+        import local_stt
+        try:
+            rec = local_stt.LocalRecognizer(core.use_local_model(self.cfg), biased=True)
+            bonus = learn.find_bonus(rec, audio, right)
+        except Exception:
+            core.log.exception("checking a learned word failed")
+            return
+        self.bridge.learned_bonus.emit(right, bonus)
+
+    def _on_learned_bonus(self, right, bonus):
+        if bonus is None:
+            core.log.info("a learned phrase needs no preference (heard right, or only its rule helps)")
+            return
+        self.cfg.setdefault("hotword_bonus", {})[right] = bonus
+        core.save_config(self.cfg)
+        self._preload_local_if_needed()        # the recognizers now prefer it (beam search)
+        core.log.info("a learned phrase is heard right with a preference of %g", bonus)
 
     # ------------------------------------------------------------------ last dictation, history
     def paste_last(self, refocus=False, text=None):

@@ -263,3 +263,41 @@ def test_progress_meter_speed_eta_and_throttle():
     assert m.update(1000, 1000) is not None   # finished reports even when it is soon
     assert fractions[-1] == 1.0
     assert lines[0] == "f: 0 / 1000 MB · calculating time left ...".replace("0 / 1000 MB", "0 / 0 MB")
+
+
+def test_learning_adds_a_rule_for_a_mishearing_and_a_term_otherwise():
+    v = core.learn_vocabulary("", "Datenkrake", "Daten Krake.")
+    assert v == "Daten Krake -> Datenkrake"
+    v = core.learn_vocabulary(v, "Murmel", "Murmel")
+    assert v == "Daten Krake -> Datenkrake\nMurmel"
+    assert core.learn_vocabulary(v, "Datenkrake", "daten krake") == v      # known already
+    assert core.learn_vocabulary(v, "Murmel", "") == v
+    assert core.learn_vocabulary("# mine\nParakeet", "  ", "x") == "# mine\nParakeet"
+    terms, repl = core.parse_vocabulary(v)
+    assert terms == ["Datenkrake", "Murmel"] and repl == [("Daten Krake", "Datenkrake")]
+
+
+def test_only_learned_words_that_need_it_are_preferred():
+    import local_stt
+    cfg = dict(core.DEFAULT_CONFIG, vocabulary="Daten Krake -> Datenkrake\nMurmel\nZebra",
+               hotword_bonus={"Murmel": 3.0, "Gone": 2.0})
+    assert core.hotwords(cfg) == [("Murmel", 3.0)]                 # Gone is no longer a term
+    assert local_stt.hotwords_text([("Agent  Deck", 4.5), ("Murmel", 3.0), (" ", 1)]) == "Agent Deck :4.5\nMurmel :3"
+
+
+def test_the_check_prefers_a_word_only_when_that_makes_its_take_right():
+    import learn
+
+    class Rec:
+        def __init__(self, needs):
+            self.needs, self.asked = needs, []
+
+        def transcribe_with(self, audio, hotwords):
+            self.asked.append(hotwords)
+            bonus = float(hotwords.rsplit(":", 1)[1]) if hotwords else 0.0
+            return "Datenkrake ist da" if bonus >= self.needs else "Daten Krake ist da"
+    assert learn.find_bonus(Rec(0.0), None, "Datenkrake") is None          # right anyway
+    r = Rec(3.0)
+    assert learn.find_bonus(r, None, "Datenkrake") == 3.0                  # the smallest that works
+    assert r.asked == ["", "Datenkrake :1.5", "Datenkrake :3"]
+    assert learn.find_bonus(Rec(99), None, "Datenkrake") is None           # only the rule helps

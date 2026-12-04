@@ -22,6 +22,10 @@ Windows and macOS). What it changes:
 - **Hold or toggle per hotkey.** Up to five hotkeys, each set to *Hold* (speak while the key is
   down) or *Toggle* (tap to start, tap again to insert). Caps Lock toggles unless set otherwise,
   and its light follows the recording.
+- **Teach it words.** Dictate a name or a short phrase with the *Learn a word* key: a window shows
+  what Murmel heard, all selected. Type the right spelling over it (or keep it) and press Enter.
+  Murmel adds a "heard -> right" rule, keeps the take, and checks on it whether also preferring the
+  word in recognition helps; only words where it does are preferred, so the rest stays fast.
 - **A pill while you dictate.** A small milk-glass pill above the panel in the middle of the
   screen: thin dark waves rise with your voice, after you let go one pulse runs across until the
   text is in, then it fades. It never takes the focus. *Settings → Indicator*: bottom, top or off.

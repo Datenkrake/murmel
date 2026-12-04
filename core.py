@@ -195,6 +195,10 @@ DEFAULT_CONFIG = {
     # dictation again; "" = none.
     "paste_last_key":        "",
     "copy_last_key":         "",
+    # A hotkey that dictates like the others, but opens a window to confirm or
+    # correct what was heard; Enter learns it (learn_vocabulary). "" = none.
+    "learn_key":             "",
+    "hotword_bonus":         {},       # learned phrase -> the bonus its samples needed (local_stt)
 }
 
 
@@ -780,6 +784,48 @@ def apply_replacements(text, repl):
     return text
 
 
+def hotwords(cfg):
+    """(phrase, bonus) for the learned words whose own take came out right
+    only when preferred (learn.find_bonus); the recognizer prefers those."""
+    terms = set(vocabulary_terms(cfg))
+    return [(t, float(b)) for t, b in (cfg.get("hotword_bonus") or {}).items() if t in terms]
+
+
+def use_local_model(cfg):
+    """The local model and the learned words in use from now on; the number
+    of CPU threads to load it with."""
+    import local_stt
+    provider = PROVIDERS.get(cfg.get("provider", DEFAULT_PROVIDER), {})
+    local_stt.select(cfg.get("model") or provider.get("default_model", ""))
+    local_stt.set_hotwords(hotwords(cfg))
+    return int(cfg.get("local_stt_num_threads", local_stt.DEFAULT_THREADS))
+
+
+def clean_heard(text):
+    """A take as a word or phrase to learn: no end punctuation, single spaces."""
+    return " ".join((text or "").split()).strip(" .,;:!?…")
+
+
+def learn_vocabulary(vocabulary, right, heard=""):
+    """The vocabulary text with right learned: a "heard -> right" line when
+    the recognizer heard it differently, else right as a term. Lines already
+    there stay as they are."""
+    right, heard = clean_heard(right), clean_heard(heard)
+    if not right:
+        return vocabulary or ""
+    lines = (vocabulary or "").splitlines()
+    terms, repl = parse_vocabulary(vocabulary)
+    if heard and heard != right:
+        if any(w.lower() == heard.lower() and r == right for w, r in repl):
+            return vocabulary or ""
+        lines.append(f"{heard} -> {right}")
+    elif right in terms:
+        return vocabulary or ""
+    else:
+        lines.append(right)
+    return "\n".join(lines).strip("\n")
+
+
 def live_take(recorder, cfg):
     """Start decoding the recorder's running take while it is spoken (local
     models only), or None."""
@@ -789,8 +835,7 @@ def live_take(recorder, cfg):
     if take is None:
         return None
     import local_stt
-    local_stt.select(cfg.get("model") or "")
-    threads = int(cfg.get("local_stt_num_threads", local_stt.DEFAULT_THREADS))
+    threads = use_local_model(cfg)
     return local_stt.LiveTake(lambda: recorder.audio_of(take), local_stt.get_live_recognizer(threads))
 
 
@@ -802,8 +847,7 @@ def transcribe(audio, cfg, live=None):
     terms, repl = parse_vocabulary(cfg.get("vocabulary"))
     if p.get("is_local"):
         import local_stt
-        local_stt.select(cfg.get("model") or p["default_model"])
-        threads = int(cfg.get("local_stt_num_threads", local_stt.DEFAULT_THREADS))
+        threads = use_local_model(cfg)
         rec = local_stt.get_recognizer(num_threads=threads)
         text = live.finish(audio, rec) if live is not None else None
         if text is None:

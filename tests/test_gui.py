@@ -432,3 +432,36 @@ def test_the_pill_shows_while_dictating_and_fades_after(window, app):
     window._make_pill()
     assert window.pill is None
     window.set_status("recording", "Recording...")                                 # nothing to show
+
+
+def test_the_learn_key_dictates_into_a_window_and_enter_learns_it(window, app, monkeypatch):
+    import learn
+    kept = []
+    monkeypatch.setattr(learn, "save_sample", lambda right, audio: kept.append(right) or "x.wav")
+    window.cfg.update(learn_key="f10", vocabulary="")
+    window._hotkey_name = lambda: "f10"
+    window.on_press()                                   # toggle: tap to start, tap to stop
+    window.on_release()
+    window.key_held = False
+    window.on_press()
+    window.on_release()
+    assert wait_for(lambda: getattr(window, "_learn_win", None) is not None, app, timeout=3)
+    win = window._learn_win
+    assert window.typed == []                           # nothing typed into the program
+    assert win.edit.text() == "Hallo Welt, das ist ein Test" and win.edit.selectedText() == win.edit.text()
+    win.edit.setText("Datenkrake")                      # typing replaces the selection
+    win.edit.returnPressed.emit()                       # Enter
+    assert window.cfg["vocabulary"] == "Hallo Welt, das ist ein Test -> Datenkrake"
+    assert kept == ["Datenkrake"]
+    assert not history.HISTORY_PATH.exists()            # a learning take is no dictation
+
+
+def test_esc_in_the_learn_window_learns_nothing(app):
+    import learn
+    got = []
+    win = learn.LearnWindow("Murmel.")
+    win.learned.connect(lambda r, h: got.append((r, h)))
+    win.open()
+    assert win.edit.text() == "Murmel"
+    win.keyPressEvent(type("E", (), {"key": lambda self: gui.Qt.Key.Key_Escape})())
+    assert got == [] and not win.isVisible()
