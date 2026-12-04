@@ -27,16 +27,21 @@ class FakeRecognizer:
     """Says how many seconds it was given, e.g. "[12.0]"."""
 
     def __init__(self, fail=False, delay=0.0):
-        self.fail, self.delay, self.calls = fail, delay, []
+        self.fail, self.delay, self.calls, self.contexts = fail, delay, [], []
 
     def is_ready(self):
         return True
 
     def transcribe(self, audio):
+        return self.transcribe_part(audio.reshape(-1), 0, len(audio.reshape(-1)))
+
+    def transcribe_part(self, audio, keep_from, keep_to):
         if self.fail:
             raise RuntimeError("boom")
         time.sleep(self.delay)
-        secs = len(audio.reshape(-1)) / SR
+        assert 0 <= keep_from < keep_to <= len(audio)
+        self.contexts.append((keep_from / SR, (len(audio) - keep_to) / SR))
+        secs = (keep_to - keep_from) / SR
         self.calls.append(secs)
         return f"[{secs:.1f}]"
 
@@ -68,31 +73,34 @@ def test_next_cut_waits_for_a_pause_after_enough_speech():
     s = lambda a: a.astype(np.float32) / 32768.0
     assert local_stt.next_cut(s(speech(12))) is None                       # no pause at all
     assert local_stt.next_cut(s(take(speech(3), silence(0.5), speech(4)).reshape(-1))) is None  # too early
-    audio = take(speech(11), silence(0.6), speech(2)).reshape(-1)
+    audio = take(speech(11), silence(0.6), speech(4.5)).reshape(-1)
     cut = local_stt.next_cut(s(audio))
     assert cut is not None and 11 * SR < cut < 11.6 * SR                  # in the pause
 
 
-def test_next_cut_ignores_a_pause_that_may_still_be_going_on():
-    audio = take(speech(11), silence(0.2)).reshape(-1).astype(np.float32) / 32768.0
-    assert local_stt.next_cut(audio) is None
+def test_next_cut_waits_until_the_context_after_the_pause_is_heard():
+    audio = take(speech(11), silence(0.6), speech(3)).reshape(-1).astype(np.float32) / 32768.0
+    assert local_stt.next_cut(audio) is None                              # 3.3 s after the pause: not yet
 
 
 def test_a_long_take_is_decoded_while_spoken_and_only_the_rest_after(monkeypatch):
     fast(monkeypatch)
-    audio = take(speech(11), silence(0.6), speech(11), silence(0.6), speech(3))
+    audio = take(speech(11), silence(0.6), speech(11), silence(0.6), speech(5))
     grow, live_rec, final_rec = GrowingTake(audio), FakeRecognizer(), FakeRecognizer()
     live = local_stt.LiveTake(grow.read, live_rec)
-    for t in np.arange(0.5, 24, 0.5):          # the person speaks: 0.5 s more per poll
+    for t in np.arange(0.5, 27.5, 0.5):          # the person speaks: 0.5 s more per poll
         grow.upto, seen = int(t * SR), live._polls
         assert wait_for(lambda: live._polls >= seen + 2)     # it has looked at least once since
     assert len(live_rec.calls) == 2
     grow.upto = len(audio)
     text = live.finish(audio, final_rec)
     assert len(live_rec.calls) == 2 and all(10 < c < 12.5 for c in live_rec.calls)
-    assert len(final_rec.calls) == 1 and final_rec.calls[0] < 4      # only the rest
+    assert len(final_rec.calls) == 1 and final_rec.calls[0] < 6      # only the rest
     assert text.count("[") == 3
     assert abs(sum(live_rec.calls) + final_rec.calls[0] - len(audio) / SR) < 0.01   # nothing lost, nothing twice
+    assert live_rec.contexts[0] == (0.0, 4.0)                       # the first piece: what came after it
+    assert live_rec.contexts[1] == (4.0, 4.0)                       # then what came before as well
+    assert final_rec.contexts == [(4.0, 0.0)]
 
 
 def test_a_short_take_is_decoded_in_one_piece_at_the_end(monkeypatch):
@@ -108,7 +116,7 @@ def test_a_short_take_is_decoded_in_one_piece_at_the_end(monkeypatch):
 
 def test_a_piece_that_fails_hands_the_take_back(monkeypatch):
     fast(monkeypatch)
-    audio = take(speech(11), silence(0.6), speech(2))
+    audio = take(speech(11), silence(0.6), speech(4.5))
     grow = GrowingTake(audio)
     grow.upto = len(audio)
     live = local_stt.LiveTake(grow.read, FakeRecognizer(fail=True))
@@ -118,7 +126,7 @@ def test_a_piece_that_fails_hands_the_take_back(monkeypatch):
 
 def test_the_rest_decodes_while_the_last_piece_still_runs(monkeypatch):
     fast(monkeypatch)
-    audio = take(speech(11), silence(0.6), speech(2))
+    audio = take(speech(11), silence(0.6), speech(4.5))
     grow = GrowingTake(audio)
     grow.upto = len(audio)
     live_rec = FakeRecognizer(delay=0.5)

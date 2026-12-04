@@ -196,7 +196,23 @@ class LocalRecognizer:
                 parts.append(text)
         return " ".join(p for p in parts if p)
 
+    def transcribe_part(self, audio: np.ndarray, keep_from: int, keep_to: int) -> str:
+        """The words spoken between sample keep_from and keep_to of audio
+        (float32, one dimension). The audio around them is decoded too, as
+        context: the model then knows a sentence goes on after keep_to (no
+        full stop there) and began before keep_from (no capital letter)."""
+        self._ready.wait()
+        if self._recognizer is None:
+            raise RuntimeError(f"local recognizer failed to load: {self._load_error}")
+        lo, hi = keep_from / TARGET_SR, keep_to / TARGET_SR
+        with self._decode_lock:
+            r = self._result(audio)
+        return "".join(tok for tok, t in zip(r.tokens, r.timestamps) if lo <= t < hi).strip()
+
     def _decode(self, chunk: np.ndarray) -> str:
+        return self._result(chunk).text.strip()
+
+    def _result(self, chunk: np.ndarray):
         # Quiet input (speech around -45 dBFS, peak ~0.03) comes back empty
         # as a whole; the same audio raised to a peak of 0.5 decodes in full.
         peak = float(np.abs(chunk).max()) if len(chunk) else 0.0
@@ -205,7 +221,7 @@ class LocalRecognizer:
         s = self._recognizer.create_stream()
         s.accept_waveform(TARGET_SR, chunk)
         self._recognizer.decode_stream(s)
-        return s.result.text.strip()
+        return s.result
 
 
 # The encoder fails outright on more than 400 s of audio ("Attempting to
@@ -321,8 +337,11 @@ def preload(num_threads: int = DEFAULT_THREADS) -> LocalRecognizer:
 # Decoding while the person speaks: once LIVE_PIECE_S are waiting, the piece
 # up to the latest pause is decoded on the second recognizer. When the take
 # ends only the rest is left, so a long take is out as fast as a short one.
+# Each piece is decoded with LIVE_CONTEXT_S of the audio before and after
+# it, and only its own words are kept: cut in a pause, a piece alone ends
+# with a full stop and starts with a capital letter, mid-sentence too.
 LIVE_PIECE_S = 10.0     # shortest piece decoded during the take (shorter: less context, more errors)
-LIVE_EDGE_S = 0.4       # a pause this close to the end of what was heard may be no pause
+LIVE_CONTEXT_S = 4.0     # measured: 2 s left 12 of 24 cuts as one pass would, 4 s 16, 6 s 13, 8 s 14
 LIVE_POLL_S = 0.5
 
 
@@ -352,16 +371,17 @@ class LiveTake:
             audio = self._read()
             if audio is None:
                 continue
-            samples = audio.reshape(-1)[self._claimed:].astype(np.float32) / 32768.0
-            cut = next_cut(samples)
+            start = self._claimed
+            samples = audio.reshape(-1).astype(np.float32) / 32768.0
+            cut = next_cut(samples[start:])
             if cut is None:
                 continue
             with self._lock:
                 if self._stopped:
                     return
-                self._claimed += cut
+                self._claimed = start + cut
             try:
-                self._texts.append(self._rec.transcribe(samples[:cut]))
+                self._texts.append(self._part(samples, start, start + cut))
             except Exception:
                 core.log.exception("decoding a piece during the take failed")
                 self._failed = True
@@ -376,12 +396,24 @@ class LiveTake:
         """The text of the whole take: the pieces decoded so far, the rest
         decoded now on rec, side by side with a piece still running."""
         self.cancel()
-        rest = audio.reshape(-1)[self._claimed:]
-        tail = rec.transcribe(rest) if len(rest) else ""
+        samples = audio.reshape(-1)
+        start = self._claimed
+        if not start:
+            tail = rec.transcribe(samples)
+        elif len(samples) - start > MAX_CHUNK_S * TARGET_SR:      # nobody paused: no context then
+            tail = rec.transcribe(samples[start:])
+        else:
+            tail = self._part(samples.astype(np.float32) / 32768.0, start, len(samples), rec)
         self._thread.join()
         if self._failed:
             return None
         return " ".join(t for t in [*self._texts, tail] if t)
+
+    def _part(self, samples: np.ndarray, start: int, end: int, rec=None) -> str:
+        """The words between start and end, decoded with the context around them."""
+        ctx = int(LIVE_CONTEXT_S * TARGET_SR)
+        lo = max(0, start - ctx)
+        return (rec or self._rec).transcribe_part(samples[lo:end + ctx], start - lo, end - lo)
 
     @property
     def pieces(self) -> int:
@@ -390,9 +422,9 @@ class LiveTake:
 
 def next_cut(samples: np.ndarray, piece_s: float = LIVE_PIECE_S) -> Optional[int]:
     """Where to end the next piece of a running take: the latest pause at
-    least piece_s in, not too close to the end of what was heard. None while
-    there is no such pause yet. samples: float32, one dimension."""
-    lo, edge = int(piece_s * TARGET_SR), int(LIVE_EDGE_S * TARGET_SR)
+    least piece_s in, with LIVE_CONTEXT_S heard after it. None while there
+    is no such pause yet. samples: float32, one dimension."""
+    lo, edge = int(piece_s * TARGET_SR), int(LIVE_CONTEXT_S * TARGET_SR)
     if len(samples) < lo + edge:
         return None
     marks = [m for m in pauses(samples) if lo <= m <= len(samples) - edge]
