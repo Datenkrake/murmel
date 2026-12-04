@@ -209,6 +209,14 @@ DE = {
     "At the top": "Oben",
     "Off": "Aus",
     "Indicator:": "Anzeige:",
+    "Other sound:": "Anderer Ton:",
+    "Turn it down": "Leiser stellen",
+    "Mute it": "Stummschalten",
+    "Leave it": "Nicht ändern",
+    "Music, videos and calls while you dictate. Each gets its\n"
+    "volume back when you let go; one you change meanwhile keeps yours.":
+        "Musik, Videos und Anrufe, während du diktierst. Beim Loslassen\n"
+        "bekommt jeder seine Lautstärke zurück; was du inzwischen änderst, bleibt.",
     "A small pill in the middle of the screen while you dictate:\nits bars follow your voice, then a light runs until the text is in.":
         "Eine kleine Pille in der Bildschirmmitte, während du diktierst:\nihre Balken folgen deiner Stimme, danach läuft ein Licht, bis der Text drin ist.",
     "Hold: speak while the key is down, let go to insert.\nToggle: tap to start, tap again to insert.":

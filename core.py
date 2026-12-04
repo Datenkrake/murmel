@@ -179,8 +179,9 @@ DEFAULT_CONFIG = {
     "model":                 PROVIDERS[FRESH_PROVIDER]["default_model"],
     "threshold":             2.0,   # seconds; a shorter hold is discarded
     "output_method":         "paste",  # how the text reaches the window: paste | type (key presses)
-    "trailing_space":        True,
-    "pill":                  "bottom",  # the animated pill while dictating: bottom | top | off  # a space after each dictation, so the next one does not stick to it
+    "trailing_space":        True,  # a space after each dictation, so the next one does not stick to it
+    "pill":                  "bottom",  # the animated pill while dictating: bottom | top | off
+    "duck":                  "lower",   # other sound while dictating: off | lower | mute (duck.py)
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
     "ui_language":           "auto",   # auto (system) | en | de
     # Names and terms, one per line. Cloud providers get them as the Whisper

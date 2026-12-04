@@ -23,6 +23,7 @@ from pynput import keyboard, mouse
 
 import capslock
 import core
+import duck
 import history
 import i18n
 import theme
@@ -298,6 +299,15 @@ class SettingsDialog(QDialog):
         self.pill_box.setToolTip(tr("A small pill in the middle of the screen while you dictate:\n"
                                     "its bars follow your voice, then a light runs until the text is in."))
         self.form.addRow(tr("Indicator:"), self.pill_box)
+
+        self.duck_box = QComboBox()
+        self.duck_box.addItem(tr("Turn it down"), "lower")
+        self.duck_box.addItem(tr("Mute it"), "mute")
+        self.duck_box.addItem(tr("Leave it"), "off")
+        self.duck_box.setCurrentIndex(max(self.duck_box.findData(cfg.get("duck", "lower")), 0))
+        self.duck_box.setToolTip(tr("Music, videos and calls while you dictate. Each gets its\n"
+                                    "volume back when you let go; one you change meanwhile keeps yours."))
+        self.form.addRow(tr("Other sound:"), self.duck_box)
 
         self._section(self.form, tr("Speech recognition"))
         self.provider_box = QComboBox()
@@ -766,6 +776,7 @@ class SettingsDialog(QDialog):
             "openai_api_key":        self._keys.get("openai", ""),
             "key_modes":             self._key_modes(),
             "pill":                  self.pill_box.currentData(),
+            "duck":                  self.duck_box.currentData(),
             "mode":                  self._key_modes().get(self.key_box.currentData(), "ptt"),
             "key":                   self.key_box.currentData(),
             "model":                 self.model_box.currentData(),
@@ -1286,6 +1297,7 @@ class MainWindow(QMainWindow):
         self.pill = None
         self._make_pill()
         core.forget_leftovers()
+        duck.recover()                  # sound that a take cut short left turned down
         core.prune_word_samples(self.cfg)
         self.set_status("ready", tr("Ready"))
         self.update_info()
@@ -1583,6 +1595,7 @@ class MainWindow(QMainWindow):
             core.log.exception("could not open the microphone")
             self.on_error(tr("Microphone: {err}", err=e))
             return False
+        duck.duck(self.cfg.get("duck", "lower"))
         self._end_live()
         try:
             self._live = core.live_take(self.recorder, self.cfg)
@@ -1615,6 +1628,7 @@ class MainWindow(QMainWindow):
         if live is not None:
             live.cancel()
         self.recorder.finish(self.recorder.detach())
+        duck.restore()
 
     def _stop_and_transcribe_worker(self, take, live=None, learn=False):
         # The window that has the focus now is the one that gets the text
@@ -1626,6 +1640,7 @@ class MainWindow(QMainWindow):
         # hotkey. Without this the last word tends to get clipped.
         time.sleep(max(0.0, TRAILING_S - (time.monotonic() - t)))
         audio = self.recorder.finish(take)
+        duck.restore()                  # after the trailing audio: the sound comes back at once
         if audio is None:
             if live is not None:
                 live.cancel()

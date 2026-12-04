@@ -54,6 +54,10 @@ def window(app, monkeypatch, tmp_path):
     monkeypatch.setattr(core, "save_config", lambda c: None)
     monkeypatch.setattr(gui, "_make_listener", lambda *a, **kw: FakeListener())
     monkeypatch.setattr(core, "active_window", lambda: ("notepad", "Untitled"))
+    ducks = []                                       # never the real sound of the machine
+    monkeypatch.setattr(gui.duck, "duck", lambda mode: ducks.append(mode))
+    monkeypatch.setattr(gui.duck, "restore", lambda: ducks.append("restore"))
+    monkeypatch.setattr(gui.duck, "recover", lambda: None)
     typed = []
     monkeypatch.setattr(core, "type_text", lambda text, app="", method="paste": typed.append(text))
     transcribed = []
