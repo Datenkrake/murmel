@@ -11,8 +11,6 @@
 #       bash -c "sed 's/\r$//' /src/packaging/linux/build-deb.sh > /tmp/b.sh && bash /tmp/b.sh /src /out --appimage"
 #
 # SRC_DIR is only read: it is copied (CRLF turned into LF) to /tmp/dictate-build.
-# The dictate-net helper is built from dictatenet/ (Go is downloaded for it)
-# unless SRC_DIR/bin/dictate-net exists already.
 # DICTATE_VERSION sets the version, otherwise packaging/build/dictate_version.txt
 # or 0.0.0.
 set -euo pipefail
@@ -53,28 +51,10 @@ VERSION=${VERSION:-0.0.0}
 printf '%s' "$VERSION" > packaging/build/dictate_version.txt
 echo "   version $VERSION"
 
-echo "== dictate-net helper"
-# Built from the dictatenet module in this repository unless bin/ already has
-# one that is newer than every source file (a stale one would ship old code).
-# Go comes as the official tarball of the version go.mod asks for.
-if [ -x bin/dictate-net ] && [ -d dictatenet ] && \
-        [ -n "$(find dictatenet -name '*.go' -newer bin/dictate-net -print -quit)" ]; then
-    echo "   bin/dictate-net is older than dictatenet/: rebuilding"
-    rm -f bin/dictate-net
-fi
-if [ ! -x bin/dictate-net ] && [ -d dictatenet ]; then
-    GOVER=$(awk '$1 == "go" {print $2; exit}' dictatenet/go.mod)
-    curl -fsSL "https://go.dev/dl/go${GOVER}.linux-amd64.tar.gz" | tar -C /tmp -xzf -
-    mkdir -p bin
-    (cd dictatenet && CGO_ENABLED=0 GOFLAGS=-buildvcs=false /tmp/go/bin/go build -trimpath -ldflags='-s -w' \
-        -o ../bin/dictate-net ./cmd/dictate-net)
-fi
-[ -x bin/dictate-net ] && echo "   $(du -h bin/dictate-net | cut -f1) bin/dictate-net"
-
 echo "== python venv"
 python3 -m venv /tmp/venv
 /tmp/venv/bin/pip install -q --upgrade pip
-/tmp/venv/bin/pip install -q -r requirements.txt -r server/requirements-server.txt pyinstaller
+/tmp/venv/bin/pip install -q -r requirements.txt pyinstaller
 
 echo "== icons + bundle"
 QT_QPA_PLATFORM=offscreen /tmp/venv/bin/python packaging/make_icons.py packaging/build

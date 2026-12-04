@@ -16,9 +16,8 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, co
 
 ROOT = Path(SPECPATH).resolve().parent          # noqa: F821 (SPECPATH comes from PyInstaller)
 BUILD = ROOT / "packaging" / "build"
-# collect_submodules("server") imports the package in a helper process that
-# sees sys.path and the environment, not pathex: put the repository on both,
-# whatever folder PyInstaller was started from.
+# Put the repository on sys.path and PYTHONPATH, whatever folder PyInstaller
+# was started from.
 sys.path.insert(0, str(ROOT))
 os.environ["PYTHONPATH"] = os.pathsep.join(p for p in (str(ROOT), os.environ.get("PYTHONPATH")) if p)
 IS_WIN = sys.platform == "win32"
@@ -40,11 +39,7 @@ pynput_backends += ["pynput.keyboard._dummy", "pynput.mouse._dummy"]
 
 hiddenimports = (
     pynput_backends
-    # The GUI starts the server in-process and imports its parts lazily.
-    + collect_submodules("server")
-    # uvicorn resolves protocols, loops and lifespan by import string.
-    + collect_submodules("uvicorn")
-    + ["multipart", "python_multipart", "soundfile"]
+    + ["soundfile"]
 )
 # Every module of the app at the top of the repository, also the ones gui.py
 # imports only inside a function. The list goes into the bundle as well, so
@@ -56,21 +51,12 @@ app_modules = sorted(p.stem for p in ROOT.glob("*.py")
 hiddenimports += app_modules
 BUILD.mkdir(parents=True, exist_ok=True)
 (BUILD / "dictate_modules.txt").write_text("\n".join(app_modules) + "\n", encoding="utf-8")
-if not any(m.startswith("server.") for m in hiddenimports):
-    raise SystemExit("dictate.spec: the server package was not found; run from the repository")
 if IS_LINUX:
     hiddenimports.append("evdev")
     # wm.py asks X11 who owns the marked text (python-xlib, imported lazily).
     hiddenimports += collect_submodules("Xlib")
     # a11y_url.py reads the browser address over AT-SPI with QtDBus (imported lazily).
     hiddenimports.append("PyQt6.QtDBus")
-# Packages the other side of the project may add (requirements.txt) are
-# found by the analysis as soon as gui.py imports them; qrcode as a lazy one:
-try:
-    import qrcode  # noqa: F401
-    hiddenimports += collect_submodules("qrcode")
-except ImportError:
-    pass
 
 datas = [
     (str(ROOT / "windows-setup" / "testsatz.wav"), "windows-setup"),   # --selftest, server bench
@@ -93,16 +79,6 @@ for pkg in ("pypdfium2", "pypdfium2_raw"):
     datas += collect_data_files(pkg)
     binaries += collect_dynamic_libs(pkg)
     hiddenimports += collect_submodules(pkg)
-
-# The built-in phone network: the dictate-net helper (Go, built from the dictatenet
-# module into bin/). net_helper.find_helper() looks in <bundle>/bin. An installer
-# without it cannot connect a phone, so a missing helper stops the build unless
-# DICTATE_NO_NET_HELPER=1 says that is intended.
-HELPER = ROOT / "bin" / ("dictate-net.exe" if IS_WIN else "dictate-net")
-if HELPER.is_file() and not IS_MAC:
-    binaries.append((str(HELPER), "bin"))
-elif not IS_MAC and os.environ.get("DICTATE_NO_NET_HELPER") != "1":
-    raise SystemExit(f"dictate.spec: {HELPER} is missing (build it from dictatenet, or set DICTATE_NO_NET_HELPER=1)")
 
 icon = None
 if IS_WIN and (BUILD / "dictate.ico").exists():

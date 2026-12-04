@@ -242,7 +242,7 @@ DE = {
     "That PC then does the speech recognition, the written text and the bot for this one.": "Dieser PC übernimmt dann Spracherkennung, geschriebenen Text und Bot für diesen hier.",
     "Everything on this PC (offline, free)": "Alles auf diesem PC (offline, kostenlos)",
     "Downloads the speech recognition once (~640 MB). Nothing leaves this PC.": "Lädt einmal die Spracherkennung herunter (~640 MB). Nichts verlässt diesen PC.",
-    "Set it up myself (cloud service, own server, bot)": "Selbst einrichten (Cloud-Dienst, eigener Server, Bot)",
+    "Set it up myself (cloud service, bot)": "Selbst einrichten (Cloud-Dienst, Bot)",
     "All settings, step by step.": "Alle Einstellungen, Schritt für Schritt.",
     "Found on the clipboard.": "In der Zwischenablage gefunden.",
     "This key starts a dictation, in any program.": "Diese Taste startet ein Diktat, in jedem Programm.",
@@ -297,27 +297,7 @@ DE = {
     "Contacts": "Kontakte",
     "Documents": "Dokumente",
     "Bills": "Rechnungen",
-    # Each person's bot (person_bot.py)
-    "Bot…": "Bot …",
-    "Bot for {name}": "Bot für {name}",
-    "Who answers when {name} uses \"Ask your bot\" on their devices. The keys stay on this workstation.":
-        "Wer antwortet, wenn {name} auf den eigenen Geräten „Frag deinen Bot“ nutzt. Die Schlüssel bleiben auf "
-        "dieser Workstation.",
-    "(none set up)": "(keiner eingerichtet)",
-    "A Hermes profile on this workstation": "Ein Hermes-Profil auf dieser Workstation",
-    "No Hermes profile with its own key found (hermes profile create <name>).":
-        "Kein Hermes-Profil mit eigenem Schlüssel gefunden (hermes profile create <name>).",
-    "Another connection (OpenAI-compatible)": "Eine andere Verbindung (OpenAI-kompatibel)",
-    "Address:": "Adresse:",
-    "Key:": "Schlüssel:",
     "Model:": "Modell:",
-    "empty = the server's default": "leer = Standard des Servers",
-    "No bot": "Kein Bot",
-    "Test": "Testen",
-    "Testing …": "Teste …",
-    "Connected.": "Verbunden.",
-    "Not reachable: {err}": "Nicht erreichbar: {err}",
-    "The key is not accepted.": "Der Schlüssel wird nicht angenommen.",
     "The server answered HTTP {code}.": "Der Server antwortete mit HTTP {code}.",
     "That Hermes profile has no API key.": "Dieses Hermes-Profil hat keinen API-Schlüssel.",
     "Enter the address of the connection.": "Gib die Adresse der Verbindung ein.",
@@ -851,240 +831,12 @@ DE = {
         "Verlauf. Ohne Ja zählt er nur, wie viel sie diktiert.",
     "Asked": "Angefragt",
     "Declined": "Abgelehnt",
-    # --- The workstation asks to keep this PC's dictations (store_consent.py) --
-    "The PC ‚{name}‘ would like to keep your dictations in its history. Without your consent it "
-    "only keeps how much you dictate.":
-        "Der PC ‚{name}‘ möchte deine Diktate in seinem Verlauf speichern. Ohne deine Zustimmung "
-        "speichert er nur, wie viel du diktierst.",
-    "{name} no longer keeps your dictations.": "{name} speichert deine Diktate nicht mehr.",
-    "Keep dictations?": "Diktate speichern?",
-    "Allow": "Erlauben",
-    "Do not allow": "Nicht erlauben",
-    # --- Connect phone (phone_dialog.py) -------------------------------------
-    "Connect phone": "Handy verbinden",
-    "Dictate on your phone too, through this PC: three steps, and Dictate checks each one itself. "
-    "It is free and works from anywhere.":
-        "Diktiere auch auf dem Handy, über diesen PC: drei Schritte, und Dictate prüft jeden selbst. "
-        "Das ist kostenlos und klappt von überall.",
-    "Tailscale on this PC": "Tailscale auf diesem PC",
-    "Phone access": "Handyzugang",
-    "Set up the phone": "Handy einrichten",
     "Close": "Schließen",
     "Copy": "Kopieren",
     "Click to show the whole question": "Klicken: die ganze Frage zeigen",
     "Click to fold the question": "Klicken: die Frage einklappen",
     "Copied": "Kopiert",
-    "Check again": "Erneut prüfen",
-    "Try again": "Nochmal versuchen",
-    "Checking …": "Prüfe …",
-    "Waits for step 1.": "Wartet auf Schritt 1.",
-    "Waits for step 2.": "Wartet auf Schritt 2.",
-    "Ready. This PC is signed in as <b>{account}</b>. Your phone must sign in with this "
-    "<b>same account</b>.":
-        "Fertig. Dieser PC ist angemeldet als <b>{account}</b>. Dein Handy muss sich mit "
-        "<b>demselben Konto</b> anmelden.",
-    "Tailscale is not installed yet. Tailscale connects your phone with this PC, privately and "
-    "from anywhere. It is free.":
-        "Tailscale ist noch nicht installiert. Tailscale verbindet dein Handy mit diesem PC, privat "
-        "und von überall. Es ist kostenlos.",
-    "Install Tailscale": "Tailscale installieren",
-    "Open a terminal, paste this command and press Enter. It asks for your password. Dictate "
-    "notices by itself when it is done.":
-        "Öffne ein Terminal, füge diesen Befehl ein und drücke Enter. Er fragt nach deinem Passwort. "
-        "Dictate merkt selbst, wenn es fertig ist.",
-    "Install Tailscale from its website, open it and sign in. Dictate notices by itself when it is done.":
-        "Installiere Tailscale von der Webseite, öffne es und melde dich an. Dictate merkt selbst, "
-        "wenn es fertig ist.",
-    "Open download page": "Download-Seite öffnen",
-    "Downloading Tailscale …": "Lade Tailscale herunter …",
-    "Downloading Tailscale … {pct} %": "Lade Tailscale herunter … {pct} %",
-    "The downloaded file is not signed by Tailscale ({signer}).":
-        "Die heruntergeladene Datei ist nicht von Tailscale signiert ({signer}).",
-    "Tailscale could not be installed automatically. Download it from <a href='{url}'>"
-    "tailscale.com/download</a> and install it; Dictate notices by itself when it is done.":
-        "Tailscale ließ sich nicht automatisch installieren. Lade es von <a href='{url}'>"
-        "tailscale.com/download</a> herunter und installiere es; Dictate merkt selbst, wenn es fertig ist.",
-    "The Tailscale installer is open. Windows asks whether it may make changes: click <b>Yes</b> "
-    "and follow the installer. Afterwards Tailscale asks you to sign in. Dictate notices by itself "
-    "when it is done.":
-        "Das Tailscale-Installationsprogramm ist offen. Windows fragt, ob es Änderungen vornehmen darf: "
-        "Klicke auf <b>Ja</b> und folge dem Installationsprogramm. Danach bittet Tailscale dich, dich "
-        "anzumelden. Dictate merkt selbst, wenn es fertig ist.",
-    "Download again": "Erneut herunterladen",
-    "Tailscale is installed but not signed in yet.": "Tailscale ist installiert, aber noch nicht angemeldet.",
-    "Sign in": "Anmelden",
-    "Your browser opens the Tailscale sign-in. Sign in there, for example with your Google or "
-    "Microsoft account. Dictate notices by itself when it is done.":
-        "Dein Browser öffnet die Anmeldung von Tailscale. Melde dich dort an, zum Beispiel mit deinem "
-        "Google- oder Microsoft-Konto. Dictate merkt selbst, wenn es fertig ist.",
-    "No browser window? <a href='{url}'>Open the sign-in page</a>.":
-        "Kein Browserfenster? <a href='{url}'>Anmeldeseite öffnen</a>.",
-    "Tailscale is switched off.": "Tailscale ist ausgeschaltet.",
-    "Switch on": "Einschalten",
-    "Switching Tailscale on …": "Schalte Tailscale ein …",
-    "Switch Tailscale on in its own window: click the Tailscale icon next to the clock and choose "
-    "<b>Connect</b>.":
-        "Schalte Tailscale in seinem eigenen Fenster ein: Klicke auf das Tailscale-Symbol neben der Uhr "
-        "und wähle <b>Connect</b>.",
-    "Tailscale is starting …": "Tailscale startet …",
-    "The owner of the Tailscale network still has to approve this PC. Approve it on the Machines "
-    "page, then come back.":
-        "Der Besitzer des Tailscale-Netzes muss diesen PC noch freigeben. Gib ihn auf der Seite "
-        "„Machines“ frei und komm dann zurück.",
-    "Open Machines page": "Seite „Machines“ öffnen",
-    "Tailscale is installed but not running.": "Tailscale ist installiert, läuft aber nicht.",
-    "Start Tailscale": "Tailscale starten",
-    "Start Tailscale from the Start menu.": "Starte Tailscale über das Startmenü.",
-    "Tailscale is installed but its service is not running. Open a terminal, paste this command "
-    "and press Enter:":
-        "Tailscale ist installiert, aber sein Dienst läuft nicht. Öffne ein Terminal, füge diesen "
-        "Befehl ein und drücke Enter:",
-    "In your Tailscale account <b>MagicDNS</b> is switched off. Dictate needs it, so the phone "
-    "finds this PC by its name. Open the DNS page, click <b>Enable MagicDNS</b>, then come back.":
-        "In deinem Tailscale-Konto ist <b>MagicDNS</b> ausgeschaltet. Dictate braucht es, damit das "
-        "Handy diesen PC über seinen Namen findet. Öffne die DNS-Seite, klicke auf <b>Enable "
-        "MagicDNS</b> und komm dann zurück.",
-    "Open DNS settings": "DNS-Einstellungen öffnen",
-    "Dictate cannot read the state of Tailscale.": "Dictate kann den Zustand von Tailscale nicht lesen.",
-    "Tailscale needs a one-time permission for Dictate. Open a terminal, paste this command and "
-    "press Enter, then click <b>Check again</b>:":
-        "Tailscale braucht einmalig eine Erlaubnis für Dictate. Öffne ein Terminal, füge diesen Befehl "
-        "ein, drücke Enter und klicke dann auf <b>Erneut prüfen</b>:",
-    "Checking Tailscale …": "Prüfe Tailscale …",
-    "Starting the Dictate server …": "Starte den Dictate-Server …",
-    "Sharing it in your Tailscale network …": "Gebe ihn in deinem Tailscale-Netz frei …",
-    "Checking the connection …": "Prüfe die Verbindung …",
-    "On. Your phone reaches Dictate at <b>{url}</b>. Phone access now starts by itself whenever "
-    "Dictate starts.":
-        "An. Dein Handy erreicht Dictate unter <b>{url}</b>. Der Handyzugang startet ab jetzt von "
-        "selbst, wenn Dictate startet.",
-    "Switch phone access off": "Handyzugang ausschalten",
-    "Switch phone access on": "Handyzugang einschalten",
-    "Switching phone access off …": "Schalte den Handyzugang aus …",
-    "Phone access is off. Phones cannot dictate through this PC until you switch it on again.":
-        "Der Handyzugang ist aus. Handys können über diesen PC erst wieder diktieren, wenn du ihn "
-        "einschaltest.",
-    "Parts of Dictate are missing for this. Please install Dictate again.":
-        "Dafür fehlen Teile von Dictate. Bitte installiere Dictate noch einmal.",
-    "For the phone Dictate needs its speech recognition on this PC (one-time download, about 640 MB).":
-        "Für das Handy braucht Dictate seine Spracherkennung auf diesem PC (einmaliger Download, "
-        "etwa 640 MB).",
-    "Download model": "Modell herunterladen",
-    "Downloading the speech recognition …": "Lade die Spracherkennung herunter …",
-    "The download failed. Check the internet connection and try again.":
-        "Der Download hat nicht geklappt. Prüfe die Internetverbindung und versuche es noch einmal.",
-    "Another program already uses port {port}, so Dictate cannot start its server there. Close "
-    "that program or restart the PC, then click <b>Check again</b>.":
-        "Ein anderes Programm benutzt schon Port {port}, deshalb kann Dictate seinen Server dort nicht "
-        "starten. Schließe das Programm oder starte den PC neu und klicke dann auf <b>Erneut prüfen</b>.",
-    "Tailscale has to allow sharing in your network once. Click <b>Allow in browser</b> and confirm "
-    "it there; Dictate then continues by itself.":
-        "Tailscale muss das Freigeben in deinem Netz einmal erlauben. Klicke auf <b>Im Browser "
-        "erlauben</b> und bestätige es dort; Dictate macht danach von selbst weiter.",
-    "Allow in browser": "Im Browser erlauben",
-    "Tailscale is switched off or signed out.": "Tailscale ist ausgeschaltet oder abgemeldet.",
-    "The Dictate server runs, but it cannot be reached through Tailscale. Check that Tailscale is "
-    "connected, then click <b>Check again</b>.":
-        "Der Dictate-Server läuft, ist über Tailscale aber nicht erreichbar. Prüfe, ob Tailscale "
-        "verbunden ist, und klicke dann auf <b>Erneut prüfen</b>.",
-    "Tailscale did not share the Dictate server.": "Tailscale hat den Dictate-Server nicht freigegeben.",
-    "The Dictate server did not start.": "Der Dictate-Server ist nicht gestartet.",
-    "Name of the phone:": "Name des Handys:",
     "Phone": "Handy",
-    "Scan this with the phone's camera\nto open Tailscale in the Play Store.":
-        "Mit der Handykamera scannen,\num Tailscale im Play Store zu öffnen.",
-    "Play Store": "Play Store",
-    "Install the app <b>Tailscale</b> from the {play} and sign in with the <b>same account</b> as "
-    "on this PC: <b>{account}</b>":
-        "Installiere die App <b>Tailscale</b> aus dem {play} und melde dich mit <b>demselben Konto</b> "
-        "an wie an diesem PC: <b>{account}</b>",
-    "Link follows": "Link folgt",
-    "Install the <b>Brepper Dictate</b> app: {link}": "Installiere die App <b>Brepper Dictate</b>: {link}",
-    "Scan code": "Code scannen",
-    "Open the Brepper Dictate app, tap <b>{scan}</b> and scan the code on the left.":
-        "Öffne die App Brepper Dictate, tippe auf <b>{scan}</b> und scanne den Code links.",
-    "Setup code for {name}": "Einrichtungscode für {name}",
-    "Dictate could not make a code for the phone.": "Dictate konnte keinen Code für das Handy erstellen.",
-    "Waiting for your phone …": "Warte auf dein Handy …",
-    "{name} connected ✓": "{name} verbunden ✓",
-    "Try it: on the phone open any app, tap into a text field and tap the Dictate bubble. Speak, "
-    "and the text appears in the field.":
-        "Probier es aus: Öffne auf dem Handy eine beliebige App, tippe in ein Textfeld und dann auf "
-        "die Dictate-Blase. Sprich, und der Text erscheint im Feld.",
-    "Connect another phone": "Weiteres Handy verbinden",
-    "Connected phones": "Verbundene Handys",
-    "No phones yet.": "Noch keine Handys.",
-    "connected, last active {when}": "verbunden, zuletzt aktiv {when}",
-    "not connected yet": "noch nicht verbunden",
-    "Remove phone": "Handy entfernen",
-    "Remove \"{name}\"? It can no longer dictate through this PC.":
-        "„{name}“ entfernen? Es kann danach nicht mehr über diesen PC diktieren.",
-    "Phone access is not working right now. Open \"Connect phone\" to see why.":
-        "Der Handyzugang funktioniert gerade nicht. Öffne „Handy verbinden“, um zu sehen, warum.",
-    # --- Connect phone: built-in network (phone_dialog.py, net_helper.py) -------
-    "Connection:": "Verbindung:",
-    "Tailscale app on this PC and the phone": "Tailscale-App auf diesem PC und dem Handy",
-    "Tailscale account, without the app (sign in once in the browser)":
-        "Tailscale-Konto, ohne App (einmal im Browser anmelden)",
-    "Own server (Headscale)": "Eigener Server (Headscale)",
-    "Network": "Netzwerk",
-    "Switching …": "Wechsle …",
-    "Dictate test network: server in Germany, no account": "Dictate-Testnetz: Server in Deutschland, ohne Konto",
-    "https://net.example.com or a join code": "https://net.example.com oder ein Beitrittscode",
-    "only for a Headscale without Dictate sign-up": "nur für einen Headscale ohne Dictate-Anmeldung",
-    "Signing up at {server} …": "Anmeldung bei {server} …",
-    "Too many sign-ups from this internet connection. Please try again in an hour.":
-        "Zu viele Anmeldungen von diesem Internetanschluss. Bitte in einer Stunde noch einmal versuchen.",
-    "This server has no sign-up without a key. Enter the key for this PC.":
-        "Dieser Server bietet keine Anmeldung ohne Schlüssel. Gib den Schlüssel für diesen PC ein.",
-    "This network is full at the moment.": "Dieses Netz ist im Moment voll.",
-    "The server refused the sign-up.": "Der Server hat die Anmeldung abgelehnt.",
-    "The server cannot be reached. Check the internet connection and try again.":
-        "Der Server ist nicht erreichbar. Prüfe die Internetverbindung und versuche es noch einmal.",
-    "Server or join code:": "Server oder Beitrittscode:",
-    "Key for this PC:": "Schlüssel für diesen PC:",
-    "Key for the phone:": "Schlüssel für das Handy:",
-    "That code cannot be used here.": "Dieser Code passt hier nicht.",
-    "Murmel connects this PC and your phone through its own private network, without the "
-    "Tailscale app. Click Connect to start.":
-        "Murmel verbindet diesen PC und dein Handy über ein eigenes privates Netz, ohne die "
-        "Tailscale-App. Mit „Verbinden“ geht es los.",
-    "Connect": "Verbinden",
-    "Connecting to the network …": "Verbinde mit dem Netz …",
-    "Starting the network …": "Starte das Netz …",
-    "Enter the address of your server.": "Gib die Adresse deines Servers ein.",
-    "That does not work yet: {why}": "Das geht so noch nicht: {why}",
-    "Leave network": "Netz verlassen",
-    "Remove this PC from the network? Phones can no longer reach it until you connect again.":
-        "Diesen PC aus dem Netz entfernen? Handys erreichen ihn erst wieder, wenn du neu verbindest.",
-    "Leaving the network …": "Verlasse das Netz …",
-    "Connected: this PC is <b>{name}</b> in the network <b>{net}</b>.":
-        "Verbunden: Dieser PC ist <b>{name}</b> im Netz <b>{net}</b>.",
-    "Sign this PC in to Tailscale once: click <b>Sign in</b> and log in in the browser. Dictate "
-    "continues by itself.":
-        "Melde diesen PC einmal bei Tailscale an: Klicke auf <b>Anmelden</b> und melde dich im Browser "
-        "an. Dictate macht danach von selbst weiter.",
-    "Other network": "Anderes Netz",
-    "The network did not accept the key. Create a new key on your Headscale server and enter it.":
-        "Das Netz hat den Schlüssel nicht angenommen. Erzeuge auf deinem Headscale-Server einen neuen "
-        "Schlüssel und trage ihn ein.",
-    "The network part of Dictate is missing. Please install Dictate again.":
-        "Der Netzwerkteil von Dictate fehlt. Bitte installiere Dictate neu.",
-    "Dictate could not connect to the network. Check the internet connection and the server address.":
-        "Dictate konnte sich nicht mit dem Netz verbinden. Prüfe die Internetverbindung und die "
-        "Serveradresse.",
-    "The app opens the Tailscale sign-in once: sign in with the <b>same account</b> as this PC "
-    "({account}). The Tailscale app is not needed.":
-        "Die App öffnet einmal die Tailscale-Anmeldung: Melde dich mit <b>demselben Konto</b> an wie an "
-        "diesem PC ({account}). Die Tailscale-App brauchst du nicht.",
-    "The phone joins your network by itself with the key in the code. The Tailscale app is not needed.":
-        "Das Handy tritt deinem Netz mit dem Schlüssel aus dem Code von selbst bei. Die Tailscale-App "
-        "brauchst du nicht.",
-    "The code has no key for the phone: the app shows a registration link, which you confirm on your "
-    "Headscale server. Easier: leave the network and connect again with a key for the phone.":
-        "Der Code enthält keinen Schlüssel für das Handy: Die App zeigt einen Registrierungslink, den du "
-        "auf deinem Headscale-Server bestätigst. Einfacher: Netz verlassen und mit einem Schlüssel für das "
-        "Handy neu verbinden.",
 
     # --- Settings: five pages ------------------------------------------------
     "Save": "Speichern",
@@ -1173,99 +925,9 @@ DE = {
     "Step {n} · {step}": "Schritt {n} · {step}",
     "Drag to make the window bigger or smaller.": "Ziehen, um das Fenster größer oder kleiner zu machen.",
 
-    # --- Devices: computers that use a workstation (phone_dialog.py, link_dialog.py, gui.py) ----
-    "Workstation": "Arbeitsplatz",
-    "This computer uses {name}: {parts}.": "Dieser Computer nutzt {name}: {parts}.",
-    "Another PC with Dictate that is always on can do the work for this one: speech recognition, written text and the bot.":
-        "Ein anderer PC mit Dictate, der immer läuft, kann die Arbeit für diesen übernehmen: Spracherkennung, "
-        "Schrifttext und den Bot.",
-    "Use a workstation…": "Arbeitsplatz verwenden…",
-    "Use a workstation": "Arbeitsplatz verwenden",
-    "Connect devices": "Geräte verbinden",
-    "The workstation cannot be reached right now. Open Settings → Use a workstation to see why.":
-        "Der Arbeitsplatz ist gerade nicht erreichbar. Unter Einstellungen → Arbeitsplatz verwenden steht, warum.",
-    "Phone access is not working right now. Open \"Connect devices\" to see why.":
-        "Der Gerätezugang funktioniert gerade nicht. Öffne „Geräte verbinden“, um zu sehen, warum.",
-    "a workstation": "einen Arbeitsplatz",
-    "the workstation": "dem Arbeitsplatz",
-    "nothing": "nichts",
-    "speech recognition": "Spracherkennung",
-    "written text": "Schrifttext",
     "bot": "Bot",
-    "Set up a device": "Gerät einrichten",
-    "net.brepper.com: free test service, no account": "net.brepper.com: kostenloser Testdienst, ohne Konto",
-    "net.brepper.com is a free test service without any guarantee: it may be slow, fail or be switched off at any time, and nobody is responsible for it working. For lasting use choose a Tailscale account or your own server. Audio and text stay encrypted end to end; the service only introduces the devices.":
-        "net.brepper.com ist ein kostenloser Testdienst ohne jede Gewähr: Er kann langsam sein, ausfallen oder "
-        "jederzeit abgeschaltet werden, und niemand ist dafür verantwortlich, dass er funktioniert. Für den "
-        "dauerhaften Einsatz nimm ein Tailscale-Konto oder deinen eigenen Server. Ton und Text bleiben Ende zu "
-        "Ende verschlüsselt; der Dienst macht die Geräte nur miteinander bekannt.",
     "Computer": "Computer",
-    "Whoever has this code can use this PC's Dictate: send it only to yourself.":
-        "Wer diesen Code hat, kann das Dictate dieses PCs nutzen: Schick ihn nur an dich selbst.",
-    "Copy code": "Code kopieren",
-    "Connect another device": "Weiteres Gerät verbinden",
-    "Install <b>Brepper Dictate</b> on the other computer: {link}":
-        "Installiere <b>Brepper Dictate</b> auf dem anderen Computer: {link}",
-    "There open Settings → General → <b>Use a workstation</b> and paste this code (the set-up on first start offers it too).":
-        "Öffne dort Einstellungen → Allgemein → <b>Arbeitsplatz verwenden</b> und füge diesen Code ein (die "
-        "Einrichtung beim ersten Start bietet das auch an).",
-    "Connected devices": "Verbundene Geräte",
-    "Remove device": "Gerät entfernen",
-    "Device:": "Gerät:",
-    "Name of the computer:": "Name des Computers:",
-    "The other computer needs the <b>Tailscale</b> app, signed in with the <b>same account</b> as this PC: <b>{account}</b>":
-        "Der andere Computer braucht die <b>Tailscale</b>-App, angemeldet mit <b>demselben Konto</b> wie dieser "
-        "PC: <b>{account}</b>",
-    "Waiting for your computer …": "Warte auf deinen Computer …",
-    "No devices yet.": "Noch keine Geräte.",
-    "The other computer signs in to Tailscale once in the browser, with the <b>same account</b> as this PC. It does not need the Tailscale app.":
-        "Der andere Computer meldet sich einmal im Browser bei Tailscale an, mit <b>demselben Konto</b> wie dieser "
-        "PC. Die Tailscale-App braucht er nicht.",
-    "The other computer joins your network by itself with the code. It does not need the Tailscale app.":
-        "Der andere Computer tritt deinem Netz mit dem Code von selbst bei. Die Tailscale-App braucht er nicht.",
-    "Try it: on the other computer hold the hotkey and speak; it now uses this PC.":
-        "Probier es aus: Halte am anderen Computer den Hotkey und sprich; er nutzt jetzt diesen PC.",
-    "Something went wrong.": "Etwas ist schiefgegangen.",
-    "A workstation is a PC with Dictate that is always on. This computer can use its speech recognition, its written text and its bot, so it needs no models of its own.":
-        "Ein Arbeitsplatz ist ein PC mit Dictate, der immer läuft. Dieser Computer kann dessen Spracherkennung, "
-        "Schrifttext und Bot mitbenutzen und braucht dann keine eigenen Modelle.",
-    "Code from the workstation": "Code vom Arbeitsplatz",
-    "On the workstation: Connect devices → Computer → Copy code. Paste it here.":
-        "Am Arbeitsplatz: Geräte verbinden → Computer → Code kopieren. Hier einfügen.",
-    "What this computer uses": "Was dieser Computer mitbenutzt",
-    "Speech recognition on the workstation": "Spracherkennung auf dem Arbeitsplatz",
-    "Written text with the workstation's language model": "Schrifttext mit dem Sprachmodell des Arbeitsplatzes",
-    "\"Ask your bot\" with the workstation's bot": "„Frag deinen Bot“ mit dem Bot des Arbeitsplatzes",
-    "Stop using it": "Nicht mehr verwenden",
     "Apply": "Übernehmen",
-    "Connecting to {name} …": "Verbinde mit {name} …",
-    "Connected with <b>{name}</b>. There this computer is called \"{who}\".":
-        "Verbunden mit <b>{name}</b>. Dort heißt dieser Computer „{who}“.",
-    "Stop using the workstation? Speech recognition, written text and the bot go back to this computer's own settings.":
-        "Den Arbeitsplatz nicht mehr verwenden? Spracherkennung, Schrifttext und Bot gehen zurück auf die "
-        "eigenen Einstellungen dieses Computers.",
-    "That is not a code from \"Connect devices\". Copy the whole code, it starts with dictate://":
-        "Das ist kein Code aus „Geräte verbinden“. Kopiere den ganzen Code, er beginnt mit dictate://",
-    "Dictate's network part is missing in this installation. Install Murmel again.":
-        "In dieser Installation fehlt der Netzwerkteil von Dictate. Installiere Murmel neu.",
-    "This computer could not join the workstation's network.":
-        "Dieser Computer konnte dem Netz des Arbeitsplatzes nicht beitreten.",
-    "Something answered in the workstation's place, so nothing was sent. Make a new code on the workstation.":
-        "Statt des Arbeitsplatzes hat etwas anderes geantwortet, deshalb wurde nichts gesendet. Erstelle am "
-        "Arbeitsplatz einen neuen Code.",
-    "The workstation does not answer. Is it on, with \"Connect devices\" switched on?":
-        "Der Arbeitsplatz antwortet nicht. Ist er an und „Geräte verbinden“ eingeschaltet?",
-    "The workstation does not know this code (removed there?). Make a new one.":
-        "Der Arbeitsplatz kennt diesen Code nicht (dort entfernt?). Erstelle einen neuen.",
-    "The workstation runs an older Dictate. Update it there first.":
-        "Auf dem Arbeitsplatz läuft ein älteres Dictate. Aktualisiere es dort zuerst.",
-    "Sign in once in the browser, with the same account as the workstation.":
-        "Melde dich einmal im Browser an, mit demselben Konto wie am Arbeitsplatz.",
-    "Paste the code the workstation shows for a computer.":
-        "Füge den Code ein, den der Arbeitsplatz für einen Computer anzeigt.",
-    "Written text is switched off on the workstation.": "Auf dem Arbeitsplatz ist Schrifttext ausgeschaltet.",
-    "Ticked parts run on the workstation; the others on this computer.":
-        "Angehakte Teile laufen auf dem Arbeitsplatz, die anderen auf diesem Computer.",
     "The server lists models but does not answer a request: {err}":
         "Der Server listet Modelle, beantwortet aber keine Anfrage: {err}",
 }

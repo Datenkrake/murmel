@@ -1,4 +1,0 @@
-.env
-secrets/
-register/dictate-register
-results/*.raw

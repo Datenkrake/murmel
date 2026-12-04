@@ -320,7 +320,7 @@ def test_every_ui_string_has_a_german_translation():
     root = Path(gui.__file__).parent
     missing = []
     for name in ("gui.py", "core.py", "polish.py", "history.py", "pie.py", "bot.py", "answer.py", "updater.py",
-                 "claude_code.py", "person_bot.py", "store_consent.py", "phone_dialog.py"):
+                 "claude_code.py", "welcome.py"):
         for n in ast.walk(ast.parse((root / name).read_text(encoding="utf-8"))):
             if (isinstance(n, ast.Call) and getattr(n.func, "id", "") == "tr" and n.args
                     and isinstance(n.args[0], ast.Constant) and n.args[0].value not in i18n.DE):
@@ -878,21 +878,6 @@ def test_a_follow_up_sends_the_whole_conversation(window, app, monkeypatch):
     finally:
         for w in list(window._answers):
             w.close()
-
-
-def test_a_workstation_code_pasted_as_key_or_address_opens_the_link(app):
-    code = "dictate://setup?server=http%3A%2F%2Fws.example.ts.net%3A8001&token=dk_abc&name=Workstation"
-    for field in ("api_key_edit", "server_url_edit"):
-        dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, provider="dictate_server"))
-        getattr(dlg, field).setText(code)
-        assert wait_for(lambda: dlg.result() == gui.QDialog.DialogCode.Accepted, app)
-        assert dlg.want_link and dlg.link_code == code
-        v = dlg.values()
-        assert "dictate://" not in v["server_token"] and "dictate://" not in v["server_url"]
-    # The section sits at the top of General, before the speech recognition.
-    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG))
-    page = dlg.tabs.widget(dlg.TAB_GENERAL).widget()
-    assert dlg.link_btn.mapTo(page, gui.QPoint(0, 0)).y() < dlg.provider_box.mapTo(page, gui.QPoint(0, 0)).y()
 
 
 def test_in_toggle_mode_the_circle_stays_until_the_second_press(window, app, monkeypatch):
@@ -1477,45 +1462,6 @@ def test_starting_again_shows_the_running_window(window, app, monkeypatch):
     assert gui.ask_running_to_show() is True
     assert wait_for(lambda: shown, app)
     server.close()
-
-
-# --- the workstation asks to keep this PC's dictations (store_consent.py) --------------------
-
-def test_the_workstation_asks_to_keep_dictations_and_stops(window, app, monkeypatch):
-    import store_consent
-    window.cfg.update(provider="dictate_server", server_url="http://ws:8000", server_token="dk_a",
-                      link={"name": "Office PC", "token": "dk_a"})
-    reports, notes, questions = [], [], []
-    monkeypatch.setattr(store_consent, "report", lambda cfg, yes: reports.append(yes))
-    monkeypatch.setattr(window, "on_notify", lambda msg, urgency, ms: notes.append(msg))
-
-    def ask(parent, name, answered):
-        questions.append(name)
-        answered(True)
-    monkeypatch.setattr(store_consent, "ask", ask)
-    window._on_store_request(store_consent.ASKED, window.cfg, {"store_dictations": "ask"})
-    assert questions == ["Office PC"] and store_consent.wants_store(window.cfg)
-    assert wait_for(lambda: reports == [True], app)
-    # The workstation stops asking: a short note, and no store=1 any more.
-    window._on_store_request(store_consent.STOPPED, window.cfg, {"store_dictations": "off"})
-    assert not store_consent.wants_store(window.cfg) and store_consent.known(window.cfg) == {"store": "off"}
-    assert len(notes) == 1 and "Office PC" in notes[0]
-    # A stale "ask" that /api/privacy no longer confirms asks nothing.
-    window._on_store_request(store_consent.ASKED, window.cfg, {"store_dictations": "off"})
-    assert questions == ["Office PC"] and len(notes) == 1
-
-
-def test_the_keep_question_counts_closing_as_no(app):
-    import store_consent
-    from i18n import tr
-    got = []
-    box = store_consent.ask(None, "Office PC", got.append)
-    assert "Office PC" in box.text()
-    box.reject()                      # closed without a choice
-    assert got == [False]
-    box = store_consent.ask(None, "Office PC", got.append)
-    next(b for b in box.buttons() if b.text() == tr("Allow")).click()
-    assert got == [False, True]
 
 
 def test_tabs_of_one_browser_window_come_along_one_by_one(window, monkeypatch):

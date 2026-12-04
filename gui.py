@@ -20,12 +20,12 @@ for _stream in ("stdout", "stderr"):
 
 import numpy as np
 from PyQt6 import sip
-from PyQt6.QtCore import QEvent, QBuffer, QIODevice, QPoint, QRect, Qt, QObject, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import (QAction, QColor, QCursor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon,
+from PyQt6.QtCore import QEvent, QBuffer, QIODevice, QPoint, QRect, Qt, QObject, QTimer, pyqtSignal
+from PyQt6.QtGui import (QAction, QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QIcon,
                          QImage, QPainter, QPixmap)
 from PyQt6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
-    QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
+    QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
     QPushButton, QRadioButton, QScrollArea, QSizePolicy, QSpinBox, QSystemTrayIcon, QTableWidget,
     QTableWidgetItem, QTabWidget, QTextBrowser, QTextEdit, QVBoxLayout, QWidget,
@@ -34,16 +34,13 @@ from pynput import keyboard, mouse
 
 import answer
 import bot
-import device_link
 import capslock
 import conversations
 import core
 import history
 import i18n
-import phone_link
 import pie
 import polish
-import store_consent
 import theme
 import updater
 import wm
@@ -75,8 +72,6 @@ TOO_SHORT_S = 0.5    # a recording shorter than this cannot hold a word
 
 PROGRESS_STEPS = 1000   # progress bar resolution (0.1 %)
 
-PHONE_START_TRIES = 10  # automatic start of phone access: tries ...
-PHONE_RETRY_S = 20      # ... this far apart, while Tailscale comes up after login
 
 
 def _show_fraction(bar, fraction):
@@ -332,12 +327,9 @@ class Bridge(QObject):
     paste_last = pyqtSignal()
     copy_last = pyqtSignal()
     history_changed = pyqtSignal()
-    phone_done = pyqtSignal(object)         # phone_link.Result of the automatic start
-    link_done = pyqtSignal(object)          # the workstation link at start: base address or an Exception
     ask_bot = pyqtSignal(str, str, bool, str, str)   # question, thinking level ("" = setting), picture, "bot" / "claude", Claude's model ("" = setting)
     update_checked = pyqtSignal(object, str, bool)   # updater.Update or None, error, asked by the user
     update_done = pyqtSignal(object, str)   # restart command (list) or None, error
-    store_request = pyqtSignal(str, object, object)   # store_consent.ASKED / STOPPED, cfg, /api/privacy
 
 
 class ForeignFocus:
@@ -406,7 +398,6 @@ class SettingsDialog(QDialog):
         self.setMinimumWidth(640)
         self.cfg = dict(cfg)
         self._pl_user_toggled = False   # the user clicked the written-text switch in this dialog
-        self.link_code = ""             # a workstation code pasted into a field of this dialog
 
         # Five pages: what everybody sets once (General), the circle, written
         # text, the bot, and the knobs only some people need (Advanced).
@@ -442,7 +433,6 @@ class SettingsDialog(QDialog):
         layout.addWidget(buttons)
         self._layout = layout
         self.guided_steps = []
-        self.want_link = False
         screen = self.screen().availableGeometry() if self.screen() else None
         self.resize(700, min(780, screen.height() - 60) if screen else 780)
 
@@ -627,9 +617,6 @@ class SettingsDialog(QDialog):
 
         # --- API key row (hidden when a local provider is selected) ---
         self.api_key_edit = QLineEdit()
-        # A code from the workstation's "Connect devices" pasted here (or into
-        # the server address) means "use that workstation": take it there.
-        self.api_key_edit.textChanged.connect(self._maybe_link_code)
         self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         show_btn = QPushButton(tr("show"))
         show_btn.setCheckable(True)
@@ -646,17 +633,6 @@ class SettingsDialog(QDialog):
         self.api_key_wrap.setLayout(row)
         self.api_key_label = QLabel()
         self.form.addRow(self.api_key_label, self.api_key_wrap)
-
-        # --- Server URL row (shown only for the Dictate server provider) ---
-        self.server_url_edit = QLineEdit(cfg.get("server_url", core.DEFAULT_CONFIG["server_url"]))
-        self.server_url_edit.textChanged.connect(self._maybe_link_code)
-        self.server_url_edit.setPlaceholderText("http://dictate-server:8000")
-        self.server_url_edit.setToolTip(tr(
-            "Base URL of a Dictate server (server/ in the repository) on your own PC\n"
-            "or VPS, usually reached over Tailscale/Headscale: http://<name or IP>:8000.\n"
-            "The token comes from `dictate-server add <name>` on that machine."
-        ))
-        self.form.addRow(tr("Server URL:"), self.server_url_edit)
 
         # Per-provider key cache — only providers that actually take a key.
         self._keys = {
@@ -718,24 +694,6 @@ class SettingsDialog(QDialog):
     def _build_general_page(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        # First, so the set-up on first start shows it without scrolling.
-        f0 = QFormLayout()
-        f0.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self._section(f0, tr("Workstation"))
-        link = self.cfg.get("link") or {}
-        if link:
-            used = [name for key, name in (("stt", tr("speech recognition")), ("polish", tr("written text")),
-                                           ("bot", tr("bot"))) if link.get(key)]
-            status = tr("This computer uses {name}: {parts}.", name=link.get("name") or tr("a workstation"),
-                        parts=", ".join(used) or tr("nothing"))
-        else:
-            status = tr("Another PC with Dictate that is always on can do the work for this one: speech "
-                        "recognition, written text and the bot.")
-        f0.addRow(self._note(status))
-        self.link_btn = QPushButton(tr("Use a workstation…"))
-        self.link_btn.clicked.connect(self._want_link)
-        f0.addRow("", self.link_btn)
-        v.addLayout(f0)
         v.addLayout(self.form)
         v.addWidget(self.hint)
         f2 = QFormLayout()
@@ -861,23 +819,6 @@ class SettingsDialog(QDialog):
         label.setTextFormat(Qt.TextFormat.RichText)
         label.setStyleSheet(theme.caption_css())
         return label
-
-    def _want_link(self):
-        """Saves what is in the dialog and opens "Use a workstation" next."""
-        self.want_link = True
-        self.accept()
-
-    def _maybe_link_code(self, text):
-        text = (text or "").strip()
-        if not text.lower().startswith("dictate://") or self.link_code:
-            return
-        self.link_code = text
-        for edit in (self.api_key_edit, self.server_url_edit):      # not saved as a key or address
-            if edit.text().strip() == text:
-                edit.blockSignals(True)
-                edit.setText(self.cfg.get("server_url", "") if edit is self.server_url_edit else "")
-                edit.blockSignals(False)
-        QTimer.singleShot(0, self._want_link)
 
     def _update_capslock_row(self):
         self._show(self.capslock_box, self.key_box.currentData() == "caps_lock")
@@ -1448,7 +1389,6 @@ class SettingsDialog(QDialog):
         # Toggle row visibility. QFormLayout.setRowVisible(widget, bool) hides
         # both the field and its label.
         self._show(self.api_key_wrap, not is_local)
-        self._show(self.server_url_edit, pid == "dictate_server")
         self._show(self.model_box, len(pdef["models"]) > 1 or not is_local)
         self._show(self.test_btn, not is_local)
         self._show(self.local_status_label, is_local)
@@ -1546,8 +1486,7 @@ class SettingsDialog(QDialog):
         self.test_btn.setEnabled(False)
         self.test_btn.setText(tr("Testing..."))
         QApplication.processEvents()
-        ok = core.test_api_key(key, self.provider_box.currentData(),
-                               cfg={"server_url": self.server_url_edit.text().strip()})
+        ok = core.test_api_key(key, self.provider_box.currentData())
         self.test_btn.setEnabled(True)
         self.test_btn.setText(tr("Test API key"))
         if ok:
@@ -1589,8 +1528,6 @@ class SettingsDialog(QDialog):
             "threshold":             float(self.threshold_box.value()),
             "vocabulary":            self.vocab_edit.toPlainText().strip(),
             "local_stt_num_threads": int(self.local_threads_box.value()),
-            "server_url":            self.server_url_edit.text().strip() or core.DEFAULT_CONFIG["server_url"],
-            "server_token":          self._keys.get("dictate_server", ""),
             **pc,
             **self._bot_cfg(),
         }
@@ -2157,22 +2094,9 @@ class MainWindow(QMainWindow):
         self.bridge.paste_last.connect(lambda: self.paste_last())
         self.bridge.copy_last.connect(lambda: self.copy_last())
         self.bridge.history_changed.connect(self._on_history_changed)
-        self.bridge.phone_done.connect(self._on_phone_autostart)
-        self.bridge.store_request.connect(self._on_store_request)
-        # The workstation asks to keep this PC's dictations (store_consent.py).
-        store_consent.listener = lambda kind, cfg, privacy: self.bridge.store_request.emit(kind, cfg, privacy)
-        self._store_box = None
         self._capslock_lock = threading.Lock()   # one desktop change at a time
         self.focus = ForeignFocus(self)
         self._history_win = None
-        # Phone access (phone_link.py): the server runs in this process and
-        # outlives the "Connect phone" window.
-        self.phone = phone_link.PhoneAccess(self.cfg)
-        self._phone_dlg = None
-        # Using a workstation (device_link.py): its network client lives as long as Dictate.
-        self.link = device_link.Link(self.cfg)
-        self.bridge.link_done.connect(self._on_link_started)
-        QApplication.instance().aboutToQuit.connect(self.link.stop)
         self.last_text = ""
         try:
             self.last_text = (history.last(self.cfg) or {}).get("text", "")
@@ -2237,10 +2161,6 @@ class MainWindow(QMainWindow):
         title.setStyleSheet(theme.heading_css(theme.TYPE["title"], 700))
         header.addWidget(title)
         header.addStretch()
-        self.phone_btn = QPushButton(tr("Connect devices"))
-        self.phone_btn.clicked.connect(lambda: self.open_phone())
-        header.addWidget(self.phone_btn)
-        self.phone_btn.setVisible(bool(self.cfg.get("devices_enabled")))
         self.history_btn = QPushButton(tr("History"))
         self.history_btn.clicked.connect(lambda: self.open_history())
         header.addWidget(self.history_btn)
@@ -2344,8 +2264,6 @@ class MainWindow(QMainWindow):
             self.a_history.triggered.connect(lambda: self.open_history())
             self.a_talks = QAction(tr("Conversations with the bot"), self)
             self.a_talks.triggered.connect(lambda: self.open_history("conversations"))
-            self.a_phone = QAction(tr("Connect devices"), self)
-            self.a_phone.triggered.connect(lambda: self.open_phone())
             menu.addAction(a_show)
             menu.addAction(self.a_polish)
             menu.addSeparator()
@@ -2353,8 +2271,6 @@ class MainWindow(QMainWindow):
             menu.addAction(self.a_copy_last)
             menu.addAction(self.a_history)
             menu.addAction(self.a_talks)
-            if self.cfg.get("devices_enabled"):
-                menu.addAction(self.a_phone)
             menu.addSeparator()
             menu.addAction(self.a_update)
             menu.addAction(self.a_check_update)
@@ -2374,7 +2290,6 @@ class MainWindow(QMainWindow):
         # Caps Lock gets its function back when Dictate closes (a killed
         # process skips this; the next start repairs it).
         QApplication.instance().aboutToQuit.connect(self._release_capslock)
-        QApplication.instance().aboutToQuit.connect(self.phone.stop)
         self._preload_local_if_needed()
         self._start_polish_if_needed()
 
@@ -2389,11 +2304,6 @@ class MainWindow(QMainWindow):
         self._update_timer.timeout.connect(self._maybe_check_for_update)
         self._update_timer.start()
         QTimer.singleShot(60 * 1000, self._maybe_check_for_update)
-
-        if self.cfg.get("phone_access") and self.cfg.get("devices_enabled"):
-            self._start_phone_access()
-        if (self.cfg.get("link") or {}).get("kind") == device_link.KIND_NET:
-            threading.Thread(target=self._link_worker, name="link-start", daemon=True).start()
 
         if not core.provider_key(self.cfg):
             QTimer.singleShot(250, self.first_run)
@@ -2531,14 +2441,9 @@ class MainWindow(QMainWindow):
         """Nothing can recognise speech yet: three short steps (welcome.py);
         "Set it up myself" opens the whole set-up as before."""
         import welcome
-        dlg = welcome.WelcomeDialog(self.cfg, self._welcome_link, self._welcome_save, self)
+        dlg = welcome.WelcomeDialog(self.cfg, self._welcome_save, self)
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.choice == welcome.USE_ADVANCED:
             self.open_settings(guided=True)
-
-    def _welcome_link(self, code: str) -> bool:
-        """Step 1 of the welcome with a code: "Use a workstation" connects it."""
-        self.open_link(code)
-        return bool(self.cfg.get("link"))
 
     def _welcome_save(self, values: dict):
         """A step of the welcome is done: keep its settings and use them now."""
@@ -2570,7 +2475,6 @@ class MainWindow(QMainWindow):
             self.update_btn.setText(tr("Update {version}", version=self._update.version))
             self.update_btn.setToolTip(self.a_update.text())
         self.history_btn.setText(tr("History"))
-        self.phone_btn.setText(tr("Connect devices"))
         if self._history_win is not None:
             self._history_win.close()
             self._history_win = None      # built again, in the new language, when next opened
@@ -2587,107 +2491,9 @@ class MainWindow(QMainWindow):
             self.a_copy_last.setText(tr("Copy last dictation"))
             self.a_history.setText(tr("History and statistics"))
             self.a_talks.setText(tr("Conversations with the bot"))
-            self.a_phone.setText(tr("Connect devices"))
             self.a_quit.setText(tr("Quit"))
         self.set_status("ready", tr("Ready"))
         self.update_info()
-
-    # ------------------------------------------------------------------ phone
-    def open_phone(self):
-        """The "Connect phone" assistant; one window at a time."""
-        if self._phone_dlg is not None and self._phone_dlg.isVisible():
-            self._phone_dlg.raise_()
-            self._phone_dlg.activateWindow()
-            return
-        import phone_dialog
-        self._phone_dlg = phone_dialog.PhoneDialog(self.phone, on_access=self._on_phone_access, parent=self)
-        self._phone_dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self._phone_dlg.destroyed.connect(lambda *_: setattr(self, "_phone_dlg", None))
-        self._phone_dlg.show()
-
-    def _on_phone_access(self, port):
-        """Remember whether phone access is on, and on which port, for the next start."""
-        on = port is not None
-        if bool(self.cfg.get("phone_access")) == on and (not on or self.cfg.get("phone_port") == port):
-            return
-        self.cfg["phone_access"] = on
-        if on:
-            self.cfg["phone_port"] = port
-        core.save_config(self.cfg)
-
-    # ------------------------------------------------------------------ workstation link
-    def _link_worker(self):
-        code = device_link.saved_code(self.cfg)
-        try:
-            base = self.link.start(code, int((self.cfg.get("link") or {}).get("local_port") or 0))
-        except Exception as e:
-            base = e
-        self.bridge.link_done.emit(base)
-
-    def _on_link_started(self, base):
-        link = self.cfg.get("link") or {}
-        if isinstance(base, Exception):
-            core.log.warning("workstation link did not start: %s", base)
-            self.on_notify(tr("The workstation cannot be reached right now. Open Settings → Use a "
-                              "workstation to see why."), "normal", 6000)
-            return
-        if base.rstrip("/") != link.get("base"):
-            # Another local port than last time: the settings follow it.
-            port = int(base.rsplit(":", 1)[1])
-            code = device_link.saved_code(self.cfg)
-            switches = {k: link.get(k) for k in device_link.SWITCHES}
-            self.cfg.update(device_link.presets(base, code.token, cfg=self.cfg, **switches))
-            self.cfg["link"] = device_link.remember(code, base, port, switches)
-            core.save_config(self.cfg)
-        core.log.info("workstation link on: %s", base)
-
-    def open_link(self, code=""):
-        """The "Use a workstation" window; applies what it returns. code: one
-        pasted elsewhere (Settings), connected at once."""
-        import link_dialog
-        dlg = link_dialog.LinkDialog(self.cfg, self.link, self, code=code)
-        if dlg.exec() != QDialog.DialogCode.Accepted or not dlg.updates:
-            return
-        updates = dict(dlg.updates)
-        forget = updates.pop("_forget", False)
-        self.cfg.update(updates)
-        if self.cfg.get("link") is None:
-            self.cfg.pop("link", None)
-        core.save_config(self.cfg)
-        if forget:
-            threading.Thread(target=self.link.forget, name="link-forget", daemon=True).start()
-        self.update_info()
-        self.restart_listener()
-        if hasattr(self, "a_polish"):
-            self.a_polish.blockSignals(True)
-            self.a_polish.setChecked(bool(self.cfg.get("polish_enabled")))
-            self.a_polish.blockSignals(False)
-        self._start_polish_if_needed()
-
-    def _start_phone_access(self):
-        threading.Thread(target=self._phone_autostart_worker, daemon=True).start()
-
-    def _phone_autostart_worker(self):
-        """At login Tailscale may still be coming up: try for a few minutes
-        before telling anyone."""
-        r = None
-        for attempt in range(PHONE_START_TRIES):
-            r = self.phone.ensure()
-            if r.ok or r.code not in ("tailscale", "stopped", "selfcheck", "serve", "net"):
-                break
-            time.sleep(PHONE_RETRY_S)
-        self.bridge.phone_done.emit(r)
-
-    def _on_phone_autostart(self, r):
-        if r is None:
-            return
-        if r.ok:
-            self._on_phone_access(r.port)
-            return
-        core.log.warning("phone access did not start: %s %s", r.code, r.detail)
-        if self._phone_dlg is None:
-            self.on_notify(tr("Phone access is not working right now. Open \"Connect devices\" to see why."),
-                           "normal", 6000)
 
     def open_settings(self, tab=0, guided=False):
         dlg = SettingsDialog(self.cfg, self)
@@ -2717,8 +2523,6 @@ class MainWindow(QMainWindow):
                 self.a_polish.setChecked(bool(self.cfg.get("polish_enabled")))
                 self.a_polish.blockSignals(False)
             self._start_polish_if_needed()
-            if dlg.want_link:
-                QTimer.singleShot(0, lambda: self.open_link(dlg.link_code))
 
     def _on_bot_ready(self, values):
         """A bot passed the connection test in the settings: keep it now."""
@@ -3803,13 +3607,7 @@ class MainWindow(QMainWindow):
         peak = int(np.abs(audio).max())
         t0 = time.monotonic()
         try:
-            extra = {}
-            if self.cfg.get("provider") == "dictate_server":
-                # What a workstation that may keep the dictation notes with it;
-                # a question for a bot is no dictation, it never keeps that.
-                extra = dict(app=ctx[0], mode=(mode or {}).get("name", ""),
-                             may_keep=not (mode and mode.get("id") in pie.ASK_IDS))
-            text = core.transcribe(audio, self.cfg, **extra)
+            text = core.transcribe(audio, self.cfg)
         except Exception as e:
             # A network error, HTTP 5xx or a recognizer that failed to load:
             # the case where the audio matters most, so it is kept too (#12).
@@ -3873,33 +3671,6 @@ class MainWindow(QMainWindow):
             self.bridge.history_changed.emit()
         except Exception:
             core.log.exception("could not write the history")
-
-    # ------------------------------------------------------------------ the workstation keeps dictations?
-    def _on_store_request(self, kind, cfg, privacy):
-        """The workstation started or stopped asking to keep this PC's
-        dictations (store_consent.py). Asks the person; no answer is no."""
-        if cfg is not self.cfg and store_consent.server_key(cfg) != store_consent.server_key(self.cfg):
-            store_consent.done(cfg)          # another workstation by now
-            return
-        name = store_consent.workstation_name(self.cfg)
-        store = (privacy or {}).get("store_dictations")
-        if store != store_consent.ASK:
-            was_asking = store_consent.known(self.cfg).get("store") == store_consent.ASK
-            store_consent.remember(self.cfg, store_consent.OFF)
-            core.save_config(self.cfg)
-            store_consent.done(self.cfg)
-            if was_asking:
-                self.on_notify(store_consent.stopped_note(name), "normal", 5000)
-            return
-
-        def answered(yes):
-            self._store_box = None
-            store_consent.remember(self.cfg, store_consent.ASK, yes)
-            core.save_config(self.cfg)
-            store_consent.done(self.cfg)
-            snapshot = dict(self.cfg)
-            threading.Thread(target=store_consent.report, args=(snapshot, yes), daemon=True).start()
-        self._store_box = store_consent.ask(self, name, answered)
 
     def _on_history_changed(self):
         if self._history_win is not None and self._history_win.isVisible():
@@ -3997,8 +3768,7 @@ class MainWindow(QMainWindow):
         threading.Thread(target=core.notify, args=(msg[:200], "critical", 5000), daemon=True).start()
 
     def _select_local_model(self):
-        """The local model this PC dictates with also answers the phone and the
-        other PCs (server/pool.py takes the one in use)."""
+        """The local model this PC dictates with (stt_pool.py takes the one in use)."""
         if core.PROVIDERS.get(self.cfg.get("provider"), {}).get("is_local"):
             try:
                 import local_stt

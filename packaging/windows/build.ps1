@@ -5,7 +5,7 @@
 # -Python uses that interpreter as it is (packages already installed, as in CI)
 # instead of creating .build-venv.
 #
-#   1. a build venv (.build-venv) with requirements.txt + server/requirements-server.txt + PyInstaller
+#   1. a build venv (.build-venv) with requirements.txt + PyInstaller
 #   2. icons and version file in packaging\build
 #   3. PyInstaller one-folder bundle in packaging\dist\Dictate
 #   4. Inno Setup: packaging\dist\Dictate-Setup-<version>.exe
@@ -55,7 +55,7 @@ if (-not $Python) {
         }
         if (-not $?) { throw "creating $Venv failed" }
     }
-    $reqs = @("-r", (Join-Path $Root "requirements.txt"), "-r", (Join-Path $Root "server\requirements-server.txt"), "pyinstaller")
+    $reqs = @("-r", (Join-Path $Root "requirements.txt"), "pyinstaller")
     if (Get-Command uv -ErrorAction SilentlyContinue) {
         uv pip install --quiet --python $Python @reqs
     } else {

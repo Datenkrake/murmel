@@ -10,13 +10,6 @@ numpy
 sherpa-onnx==2.0.1   # 2.0.2 (2026-11-19) came without Linux x86_64 wheels; pin until a release has them
 soundfile
 huggingface_hub
-# "Connect phone": the Dictate server runs inside the app (FastAPI on
-# uvicorn, form uploads need python-multipart) and shows the setup code as
-# a QR code (qrcode, pure Python, drawn with Qt; no Pillow needed).
-fastapi
-uvicorn
-python-multipart
-qrcode
 # One-click updates check the Ed25519 signature of every download (updater.py).
 cryptography
 # Files a card links to (an invoice from Yorik) open in Brepper: pdfium draws

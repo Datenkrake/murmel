@@ -70,20 +70,6 @@ PROVIDERS = {
         ],
         "is_local":      False,
     },
-    "dictate_server": {
-        # A Dictate server (server/ in this repo) on your own PC or VPS, reached
-        # over the LAN or a Tailscale/Headscale network. Speaks the OpenAI
-        # transcription API, so a Yorik install works here as well.
-        "label":         "Dictate server (own PC or VPS)",
-        "url":           "http://127.0.0.1:8000/v1/audio/transcriptions",
-        "models_url":    None,
-        "key_field":     "server_token",
-        "key_prefix":    "dk_",
-        "default_model": "parakeet",
-        "models": [("The server's model (Parakeet, CPU)", "parakeet")],
-        "is_local":      False,
-        "url_field":     "server_url",   # base URL, editable in Settings
-    },
     "parakeet_local": {
         "label":         "Local (Parakeet, CPU offline)",
         "url":           None,
@@ -243,8 +229,6 @@ DEFAULT_CONFIG = {
     # prompt, the polish model as its word list; "Wrong -> Right" lines are
     # replaced in every transcript, also offline (see parse_vocabulary).
     "vocabulary":            "",
-    "server_url":            "http://127.0.0.1:8000",  # Dictate server base URL (provider "dictate_server")
-    "server_token":          "",   # token from `dictate-server add <name>` (or a Yorik API token)
     # Optional polishing of the transcript through a local Gemma 4 model
     # (see polish.py). Off by default; nothing is downloaded until the user
     # asks for it in Settings.
@@ -263,7 +247,6 @@ DEFAULT_CONFIG = {
     "polish_profiles":       None,     # None -> polish.DEFAULT_PROFILES
     "polish_modes":          None,     # pie-menu modes; None -> pie.DEFAULT_MODES, [] -> no pie
     "pie_slots":             None,     # ids on the places of the circle (pie.slot_ids); None -> every mode
-    "devices_enabled":       False,    # Murmel: "Connect devices" (phone, other PCs) off unless set true
     # Ask your bot (bot.py): any OpenAI-compatible chat API. Empty URL = no bot.
     "bot_url":               "",       # base URL, usually ending in /v1
     "bot_key":               "",       # API key, if the service wants one
@@ -282,12 +265,6 @@ DEFAULT_CONFIG = {
     # Local history of the dictations (history.py): days to keep them,
     # 0 = store nothing, -1 = keep everything.
     "history_days":          30,
-    # What this PC sees of the devices that use it (server/usage.py): usage
-    # numbers per person, or only totals over all people when false.
-    "usage_per_person":      True,
-    # Per workstation: whether it asks to keep this PC's dictations and the
-    # answer given here (store_consent.py).
-    "server_store":          {},
     # Optional single keys from KEY_MAP that insert or copy the last
     # dictation again; "" = none.
     "paste_last_key":        "",
@@ -331,13 +308,11 @@ def load_config():
                 # there instead of switching to a model that was never downloaded.
                 saved["provider"] = DEFAULT_PROVIDER
                 saved.setdefault("model", DEFAULT_MODEL)
-            # The "Yorik" provider became the generic Dictate server; same API.
-            if saved.get("provider") == "yorik":
-                saved["provider"] = "dictate_server"
-            for old, new in (("yorik_url", "server_url"), ("yorik_token", "server_token")):
-                if old in saved:
-                    saved.setdefault(new, saved[old])
-                    del saved[old]
+            # A provider that no longer exists (the Dictate server was removed)
+            # falls back to the offline model.
+            if saved["provider"] not in PROVIDERS:
+                saved["provider"] = FRESH_PROVIDER
+                saved["model"] = PROVIDERS[FRESH_PROVIDER]["default_model"]
             # The word list used to belong to the polish only; it now serves
             # every provider, so it moved out of the polish_ namespace.
             if "vocabulary" not in saved and saved.get("polish_vocabulary"):
@@ -979,13 +954,12 @@ def apply_replacements(text, repl):
     return text
 
 
-LONG_DICTATION_S = 20   # the same limit as server.pool.PARALLEL_FROM_S
+LONG_DICTATION_S = 20   # the same limit as stt_pool.PARALLEL_FROM_S
 
 
 def transcribe(audio, cfg, app="", mode="", may_keep=True):
-    """The words in audio. app and mode go to a Dictate server only with a
-    dictation it may keep (store_consent.py); nothing else sends them.
-    may_keep False (a question for a bot) never asks it to keep one."""
+    """The words in audio. app, mode and may_keep are no longer used (they
+    went to the removed Dictate server); kept so callers need not change."""
     provider = cfg.get("provider", DEFAULT_PROVIDER)
     p = PROVIDERS.get(provider, PROVIDERS[DEFAULT_PROVIDER])
     terms, repl = parse_vocabulary(cfg.get("vocabulary"))
@@ -995,7 +969,7 @@ def transcribe(audio, cfg, app="", mode="", may_keep=True):
         threads = int(cfg.get("local_stt_num_threads", local_stt.DEFAULT_THREADS))
         if len(audio) > LONG_DICTATION_S * SAMPLE_RATE:
             # Long: cut in the speaker's pauses, a few pieces at the same time.
-            from server.pool import shared_pool
+            from stt_pool import shared_pool
             text = shared_pool(threads).transcribe(audio)
         else:
             text = local_stt.get_recognizer(num_threads=threads).transcribe(audio)
@@ -1008,29 +982,9 @@ def transcribe(audio, cfg, app="", mode="", may_keep=True):
     data = {"model": model, "response_format": "text"}
     prompt = whisper_prompt(terms)
     if prompt:
-        data["prompt"] = prompt   # a Dictate server receives it too and ignores it (Parakeet has no prompt)
-    if provider == "dictate_server":
-        # The words as spoken: this app makes written text itself when the
-        # circle asks for it. Left out, a workstation with written text on
-        # tidied every dictation, the centre ("Verbatim") too.
-        data["polish"] = "0"
-        # The workstation may ask to keep this PC's dictations: only with the
-        # person's yes does one carry store=1 (and then where it went).
-        import store_consent
-        data["client"] = "desktop"
-        if may_keep and store_consent.wants_store(cfg):
-            data["store"] = "1"
-            if app:
-                data["app"] = app
-            if mode:
-                data["mode"] = mode
+        data["prompt"] = prompt
     headers = {"Authorization": f"Bearer {key}"}
     r = requests.post(provider_url(cfg, p), files=files, data=data, headers=headers, timeout=30)
-    if provider == "dictate_server":
-        try:
-            store_consent.observe(cfg, r.headers.get(store_consent.HEADER))
-        except Exception:
-            log.exception("store request")
     r.raise_for_status()
     return apply_replacements(r.text.strip(), repl)
 
@@ -1172,15 +1126,6 @@ def run_watching_folder(fn, folder, total_bytes, meter, interval=0.5):
 
 def test_api_key(api_key, provider=DEFAULT_PROVIDER, cfg=None):
     p = PROVIDERS.get(provider, PROVIDERS[DEFAULT_PROVIDER])
-    if provider == "dictate_server":
-        # A token is valid when the server answers the token listing with it
-        # (the Dictate server and Yorik both do).
-        base = ((cfg or {}).get("server_url") or DEFAULT_CONFIG["server_url"]).strip().rstrip("/")
-        try:
-            r = requests.get(base + "/api/tokens", headers={"Authorization": f"Bearer {api_key}"}, timeout=10)
-            return r.status_code == 200
-        except Exception:
-            return False
     if p.get("is_local") or not p.get("models_url"):
         return False  # no key to test — caller should not have called this
     try:

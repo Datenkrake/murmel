@@ -9,7 +9,6 @@
         --no-download        fail instead of downloading a missing model
         --out FILE           also write the report to FILE (UTF-8)
     dictate --version        print the version
-    dictate server ...       the Dictate server's command line (python -m server)
 
 Settings and models stay where the script install keeps them
 (%APPDATA%\\Dictate and %LOCALAPPDATA%\\Dictate on Windows, ~/.config/dictate
@@ -36,8 +35,7 @@ EXPECTED_WORDS = {"termin", "donnerstag", "angebot", "prüfen"}   # what testsat
 REQUIRED_MODULES = [
     "numpy", "requests", "sounddevice", "soundfile", "sherpa_onnx", "huggingface_hub",
     "pynput.keyboard", "pynput.mouse", "PyQt6.QtCore", "PyQt6.QtGui", "PyQt6.QtWidgets",
-    "fastapi", "uvicorn", "multipart", "qrcode",
-    "server", "server.app", "server.pool", "server.tokens", "server.usage", "server.__main__",
+    "stt_pool",
 ]
 if sys.platform.startswith("linux"):
     REQUIRED_MODULES.append("evdev")
@@ -145,17 +143,6 @@ def selftest(no_download=False, out_path=None):
     rep.check("all modules import", not missing, "; ".join(missing) or f"{len(modules)} modules")
 
     try:
-        # uvicorn resolves its HTTP protocol, event loop and lifespan by import
-        # string when it starts; load() does exactly that without a socket.
-        import uvicorn
-        from fastapi import FastAPI
-        cfg = uvicorn.Config(FastAPI(), host="127.0.0.1", port=0, log_level="warning")
-        cfg.load()
-        rep.check("server runtime (uvicorn) loads", True, f"http={cfg.http_protocol_class.__module__}")
-    except Exception as e:
-        rep.check("server runtime (uvicorn) loads", False, f"{type(e).__name__}: {e}")
-
-    try:
         from PyQt6.QtGui import QGuiApplication
         app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
         import gui
@@ -217,18 +204,6 @@ def selftest(no_download=False, out_path=None):
                           (out.stdout + out.stderr).strip().splitlines()[-1][:80] if (out.stdout + out.stderr).strip() else "")
             except Exception as e:
                 rep.check("llama.cpp for written text runs", False, f"{type(e).__name__}: {e}")
-
-    # The phone network helper ships with every installer (not on macOS yet).
-    if FROZEN and sys.platform != "darwin":
-        try:
-            import subprocess
-            import net_helper
-            exe = net_helper.find_helper({})
-            ran = exe and subprocess.run([exe, "-h"], capture_output=True, timeout=20,
-                                         creationflags=net_helper._NO_WINDOW).returncode == 0
-            rep.check("phone network helper runs", bool(ran), exe or "dictate-net not found in the bundle")
-        except Exception as e:
-            rep.check("phone network helper runs", False, f"{type(e).__name__}: {e}")
 
     # 2 Model
     import core
@@ -390,11 +365,6 @@ def input_access_dialog():
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv[:1] == ["server"]:
-        _ensure_console_output()
-        from server import __main__ as server_cli
-        sys.argv = ["dictate server"] + argv[1:]
-        return server_cli.main()
     if "--version" in argv:
         _ensure_console_output()
         print(f"Dictate {version()}")

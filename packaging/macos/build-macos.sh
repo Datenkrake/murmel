@@ -24,7 +24,7 @@ echo "== venv"
 VENV="$ROOT/.build-venv"
 [ -x "$VENV/bin/python" ] || "$PYTHON" -m venv "$VENV"
 "$VENV/bin/pip" install -q --upgrade pip
-"$VENV/bin/pip" install -q -r requirements.txt -r server/requirements-server.txt pyinstaller
+"$VENV/bin/pip" install -q -r requirements.txt pyinstaller
 
 echo "== icons + bundle"
 QT_QPA_PLATFORM=offscreen "$VENV/bin/python" packaging/make_icons.py "$BUILD"

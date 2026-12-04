@@ -1,45 +1,27 @@
 """The first start: three short steps instead of the whole settings.
 
-    1  How Brepper works   a code from another Brepper PC (the workstation does
-                           the work), everything on this PC (offline), or the
-                           full set-up (a cloud service, an own server, a bot)
+    1  How Murmel works    everything on this PC (offline), or the full
+                           set-up (a cloud service, a bot)
     2  The key             which key starts a dictation, hold or tap
     3  Try it              a field to dictate into, while the speech model
                            finishes loading
 
-A code is found by itself when it is on the clipboard, also inside the
-invitation message the workstation copies ("Copy invitation"). The ways a
-workstation is reached do not change here: the Tailscale app, the built-in
-network with Tailscale, an own Headscale (own VPS) or net.brepper.com; the
-code says which.
-
-The window does not save anything itself: on_link(code) connects through
-"Use a workstation" (link_dialog.py) and says whether it worked;
-on_save(values) puts settings into the config and restarts what needs it.
+The window does not save anything itself: on_save(values) puts settings into the config and restarts what needs it.
 """
-import re
 import threading
 
-from PyQt6.QtCore import QObject, Qt, pyqtSignal
-from PyQt6.QtGui import QGuiApplication
-from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QProgressBar,
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QProgressBar,
                              QPushButton, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
 import core
 import theme
 from i18n import tr
 
-CODE = re.compile(r"dictate://(?:setup|join)\?\S+", re.IGNORECASE)
 LOCAL = "parakeet_local"
 
 # What the first page chose.
-USE_CODE, USE_LOCAL, USE_ADVANCED = "code", "local", "advanced"
-
-
-def find_code(text) -> str:
-    """The first Dictate code in text (a bare code or a whole message), or ""."""
-    m = CODE.search(str(text or ""))
-    return m.group(0).rstrip(".,;)>\"'") if m else ""
+USE_LOCAL, USE_ADVANCED = "local", "advanced"
 
 
 def key_name(key: str) -> str:
@@ -64,10 +46,9 @@ class WelcomeDialog(QDialog):
     """result: Accepted when the steps are done; self.choice says which way.
     With USE_ADVANCED it closes at once and the caller opens the full set-up."""
 
-    def __init__(self, cfg, on_link, on_save, parent=None):
+    def __init__(self, cfg, on_save, parent=None):
         super().__init__(parent)
         self.cfg = cfg
-        self.on_link = on_link
         self.on_save = on_save
         self.choice = ""
         self._loading = False
@@ -119,38 +100,18 @@ class WelcomeDialog(QDialog):
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 8, 0, 8)
         self.way = QButtonGroup(self)
-        self.r_code = QRadioButton(tr("I have a code from another Murmel PC"))
-        self.code_edit = QLineEdit()
-        self.code_edit.setPlaceholderText(tr("dictate://… (from the workstation: Connect devices → Computer)"))
-        self.code_edit.textChanged.connect(lambda t: self.r_code.setChecked(True) if t.strip() else None)
-        paste = QPushButton(tr("Paste"))
-        paste.clicked.connect(self._paste)
-        code_row = QHBoxLayout()
-        code_row.setContentsMargins(26, 0, 0, 0)
-        code_row.addWidget(self.code_edit, 1)
-        code_row.addWidget(paste)
-        self.code_note = self._note(tr("That PC then does the speech recognition, the written text and the bot "
-                                       "for this one."))
-        self.code_note.setContentsMargins(26, 0, 0, 6)
         self.r_local = QRadioButton(tr("Everything on this PC (offline, free)"))
         local_note = self._note(tr("Downloads the speech recognition once (~640 MB). Nothing leaves this PC."))
         local_note.setContentsMargins(26, 0, 0, 6)
-        self.r_advanced = QRadioButton(tr("Set it up myself (cloud service, own server, bot)"))
+        self.r_advanced = QRadioButton(tr("Set it up myself (cloud service, bot)"))
         advanced_note = self._note(tr("All settings, step by step."))
         advanced_note.setContentsMargins(26, 0, 0, 0)
-        for i, r in enumerate((self.r_code, self.r_local, self.r_advanced)):
+        for i, r in enumerate((self.r_local, self.r_advanced)):
             self.way.addButton(r, i)
-        for w in (self.r_code, code_row, self.code_note, self.r_local, local_note, self.r_advanced, advanced_note):
-            v.addLayout(w) if isinstance(w, QHBoxLayout) else v.addWidget(w)
+        for w in (self.r_local, local_note, self.r_advanced, advanced_note):
+            v.addWidget(w)
         v.addStretch(1)
-        found = find_code(QGuiApplication.clipboard().text())
-        if found:
-            self.code_edit.setText(found)
-            self.code_edit.setCursorPosition(0)       # "dictate://…" shows, not the token at its end
-            self.code_note.setText(tr("Found on the clipboard.") + " " + self.code_note.text())
-            self.r_code.setChecked(True)
-        else:
-            self.r_local.setChecked(True)
+        self.r_local.setChecked(True)
         return page
 
     def _page_key(self) -> QWidget:
@@ -229,20 +190,9 @@ class WelcomeDialog(QDialog):
                 self.choice = USE_ADVANCED
                 self.accept()
                 return
-            if self.r_code.isChecked():
-                code = find_code(self.code_edit.text())
-                if not code:
-                    self.code_note.setText(tr("That is not a code from \"Connect devices\". It starts with "
-                                              "dictate://"))
-                    self.code_note.setStyleSheet(f"color: {theme.ERROR};")
-                    return
-                if not self.on_link(code):
-                    return                 # the link window said why; the code stays to try again
-                self.choice = USE_CODE
-            else:
-                self.choice = USE_LOCAL
-                self.on_save({"provider": LOCAL, "model": local_model()})
-                self._download_if_needed()
+            self.choice = USE_LOCAL
+            self.on_save({"provider": LOCAL, "model": local_model()})
+            self._download_if_needed()
         elif index == 1:
             values = {"mode": "toggle" if self.r_tap.isChecked() else "ptt"}
             if self.key_box.currentData():
@@ -252,10 +202,6 @@ class WelcomeDialog(QDialog):
             self.accept()
             return
         self._go(index + 1)
-
-    def _paste(self):
-        text = QGuiApplication.clipboard().text()
-        self.code_edit.setText(find_code(text) or text.strip())
 
     # --- the offline speech model ------------------------------------------------------
 
