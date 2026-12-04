@@ -2105,6 +2105,8 @@ class MainWindow(QMainWindow):
         self.recording_active = False
         self._session_toggle = False     # the running recording stops with the next press
         self._press_toggle = False       # the key now held started or stopped a toggle session
+        self._last_hotkey = None         # the key the listener saw last, for the log
+        self._release_t = None           # when the take ended (the timing log)
         self.listener = None
         self._target_keys = set()
         self._last_other = None
@@ -2461,6 +2463,7 @@ class MainWindow(QMainWindow):
                 what = route_key(k, self._target_keys, self.recorder.recording, self.tracker.active,
                                  paste_keys, copy_keys)
                 if what == "hotkey":
+                    self._last_hotkey = k
                     self.bridge.hotkey_press.emit(k in caps_keys)
                 elif what == "cancel":
                     self.bridge.cancel.emit()
@@ -2520,6 +2523,8 @@ class MainWindow(QMainWindow):
         stopping = self.recording_active and self._session_toggle
         toggle = stopping or toggle_key or self.cfg["mode"] != "ptt"
         self._press_toggle = toggle
+        core.log.info("hotkey %s down (%s)", self._hotkey_name(),
+                      "stop" if stopping else "toggle" if toggle else "hold")
         if not stopping:
             self.sources, self._clicks = [], 0
             self._last_click = 0.0
@@ -3170,8 +3175,14 @@ class MainWindow(QMainWindow):
         self.set_status("ready", tr("Cancelled (Esc)"))
         core.log.info("cancelled by Esc after %.1fs", time.monotonic() - self.press_time)
 
+    def _hotkey_name(self) -> str:
+        """Which of the hotkeys the listener saw last, by its name in Settings."""
+        k = self._last_hotkey
+        return next((n for n in core.hotkeys(self.cfg) if k in core.KEY_MAP[n]), "?")
+
     def on_release(self, toggle_key=False):
         self.key_held = False
+        core.log.info("hotkey %s up after %.2fs", self._hotkey_name(), time.monotonic() - self.press_time)
         if self._press_toggle:
             return                       # toggle: the circle stays until the second press
         mode = self._pie_stop()
@@ -3447,6 +3458,7 @@ class MainWindow(QMainWindow):
     def stop_and_transcribe(self, mode=None):
         # Transcription takes a while, so it runs on a worker thread and the
         # status updates immediately from the main thread.
+        self._release_t = time.monotonic()
         self.set_status("transcribing", tr("Transcribing..."))
         # Detach here, on the GUI thread: the take now belongs to the worker,
         # so pressing the hotkey again right away starts a fresh recording
@@ -3454,7 +3466,9 @@ class MainWindow(QMainWindow):
         take = self.recorder.detach()
         # The window that has the focus now is the one that gets the text.
         wanted = self.cfg.get("polish_enabled") or history.enabled(self.cfg) or self.sources
+        t = time.monotonic()
         ctx = polish.active_window() if wanted else ("", "")
+        core.log.info("stop: window read in %.2fs", time.monotonic() - t)
         shots = []
         if self.sources and not (mode and mode.get("id") in pie.ASK_IDS) and core.is_terminal(ctx[0]):
             shots = self._save_shots()
@@ -3639,7 +3653,8 @@ class MainWindow(QMainWindow):
             method = self.cfg.get("output_method", "paste")
             shots = self._shots.pop(text, [])
             out = core.with_trailing_space(text) if self.cfg.get("trailing_space", True) else text
-            threading.Thread(target=self._type_out, args=(out, app, method, shots), daemon=True).start()
+            threading.Thread(target=self._type_out, args=(out, app, method, shots, self._release_t),
+                             daemon=True).start()
             if raw and raw != text:
                 tag = f" [{mode_name}]" if mode_name else ""
                 self.last.setPlainText(text + "\n\n" + tr("— as spoken{tag}: {raw}", tag=tag, raw=raw))
@@ -3648,7 +3663,7 @@ class MainWindow(QMainWindow):
         self.set_status("ready", tr("Ready"))
 
     @staticmethod
-    def _type_out(text, app, method, shots=()):
+    def _type_out(text, app, method, shots=(), released=None):
         """The dictation, then the paths of the window pictures for a
         terminal, each pasted on its own after a space: pasted alone, a path
         is a dragged-in file, and Claude Code attaches the picture."""
@@ -3657,6 +3672,8 @@ class MainWindow(QMainWindow):
             if i or not text[-1:].isspace():
                 core.type_text(" ", app, "type")
             core.paste_alone(path, app)
+        if released is not None:
+            core.log.info("text out %.2fs after the take ended", time.monotonic() - released)
 
     def on_notify(self, msg, urgency, timeout_ms):
         if not self.tray:
