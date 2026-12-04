@@ -52,12 +52,6 @@ DE = {
     "Language:": "Sprache:",
     "Provider:": "Anbieter:",
     "show": "zeigen",
-    "Base URL of a Dictate server (server/ in the repository) on your own PC\n"
-    "or VPS, usually reached over Tailscale/Headscale: http://<name or IP>:8000.\n"
-    "The token comes from `dictate-server add <name>` on that machine.":
-        "Basis-URL eines Dictate-Servers (server/ im Repository) auf dem eigenen PC\n"
-        "oder VPS, meist über Tailscale/Headscale erreichbar: http://<Name oder IP>:8000.\n"
-        "Das Token kommt von `dictate-server add <name>` auf dieser Maschine.",
     "Push-to-talk (hold key)": "Push-to-talk (Taste halten)",
     "Toggle (tap to start, tap to stop)": "Umschalten (tippen für Start, tippen für Stopp)",
     "Mode:": "Modus:",
@@ -82,7 +76,6 @@ DE = {
         "Tastendrücke und Tastenkombinationen nichts auslösen.",
     "Min hold to send:": "Mindestens halten:",
     "Test API key": "API-Key testen",
-    "Transcription": "Erkennung",
     "Written text": "Schrifttext",
     "{label} API key:": "{label} API-Key:",
     "Runs entirely offline on your CPU. Models: parakeet-primeline (German) or NVIDIA "
@@ -92,12 +85,6 @@ DE = {
         "Läuft komplett offline auf der CPU. Modelle: parakeet-primeline (Deutsch) oder NVIDIA "
         "Parakeet TDT 0.6B v3 (25 Sprachen, erkennt die Sprache selbst), je ~650 MB, "
         "CC-BY-4.0. Nennung: primeline · NVIDIA · "
-        "<a href='https://github.com/k2-fsa/sherpa-onnx'>k2-fsa/sherpa-onnx</a>.",
-    "Runs entirely offline on your CPU. Model: parakeet-primeline "
-    "(German, ~640 MB, CC-BY-4.0). Attribution: primeline · NVIDIA · "
-    "<a href='https://github.com/k2-fsa/sherpa-onnx'>k2-fsa/sherpa-onnx</a>.":
-        "Läuft komplett offline auf der CPU. Modell: parakeet-primeline "
-        "(Deutsch, ~640 MB, CC-BY-4.0). Nennung: primeline · NVIDIA · "
         "<a href='https://github.com/k2-fsa/sherpa-onnx'>k2-fsa/sherpa-onnx</a>.",
     "OpenAI key: <a href='https://platform.openai.com/api-keys'>platform.openai.com/api-keys</a>.":
         "OpenAI-Key: <a href='https://platform.openai.com/api-keys'>platform.openai.com/api-keys</a>.",
@@ -112,143 +99,20 @@ DE = {
     "Downloading...": "Lade herunter...",
     "Starting download...": "Download startet...",
     "Installed.": "Installiert.",
-    "Written text is now switched on and saved. Hold the hotkey to see the circle.":
-        "Schrifttext ist jetzt eingeschaltet und gespeichert. Halte die Diktiertaste, dann erscheint der Kreis.",
     "Download failed: {err}": "Download fehlgeschlagen: {err}",
     "Retry download": "Download wiederholen",
     "Enter an API key first.": "Bitte zuerst einen API-Key eingeben.",
     "Testing...": "Teste...",
-    # Ask your bot (bot.py, settings tab "Bot")
-    "Bot": "Bot",
-    "Bot URL:": "Bot-URL:",
-    "Ask your bot": "Frag deinen Bot",
-    "Ask Claude": "Frag Claude",
-    "Local": "Lokal",
-    "Claude Code on this computer": "Claude Code auf diesem PC",
-    "\"Ask Claude\" in the circle: your own Claude Code, with your Claude login":
-        "„Frag Claude“ im Kreis: dein eigenes Claude Code, mit deiner Claude-Anmeldung",
-    "A second bot next to the one above, for when you want it: Murmel starts the program\nclaude on this computer for each question, with your own login (Pro, Max). It gets\nthe same window context, web search, and the tools in {file}.\nPlace it in the circle under Circle.":
-        "Ein zweiter Bot neben dem oben, wenn du ihn willst: Murmel startet für jede Frage das\nProgramm claude auf diesem PC, mit deiner eigenen Anmeldung (Pro, Max). Es bekommt\ndenselben Fensterinhalt, die Websuche und die Werkzeuge aus {file}.\nAuf einen Platz im Kreis legst du es unter Kreis.",
-    "Use my own Claude setup: my connectors (e.g. Gmail), skills and settings":
-        "Mein eigenes Claude nutzen: meine Verbindungen (z. B. Gmail), Skills und Einstellungen",
-    "Claude then brings what you set up for it: the connectors you added at claude.ai\n(Gmail, Calendar, Drive …), your own MCP servers and skills. So \"answer this email\"\ncan draft the answer. It answers a little slower, as it has more to read.\nEach tool asks once in the answer window (Allow once / Always allow). It still\ncannot change files or run programs on this computer.":
-        "Claude bringt dann mit, was du dafür eingerichtet hast: die Verbindungen aus claude.ai\n(Gmail, Kalender, Drive …), deine eigenen MCP-Server und Skills. So kann „antworte auf\ndiese Mail“ die Antwort entwerfen. Es antwortet etwas langsamer, weil es mehr zu lesen hat.\nJedes Werkzeug fragt einmal im Antwortfenster (Einmal erlauben / Immer erlauben).\nDateien ändern oder Programme starten kann es auf diesem PC weiterhin nicht.",
-    "Forget the tools allowed for good ({n})": "Dauerhaft erlaubte Werkzeuge vergessen ({n})",
-    "Forgotten when you save": "Beim Speichern vergessen",
-    "Claude would like to use": "Claude möchte das nutzen",
-    "Allow once": "Einmal erlauben",
-    "Always allow": "Immer erlauben",
-    "Allowed, go on.": "Erlaubt, mach weiter.",
-    "Allowed": "Erlaubt",
-    "Continue in terminal": "Im Terminal weiter",
-    "Opens this conversation in a terminal, with everything said so far.":
-        "Öffnet dieses Gespräch in einem Terminal, mit allem, was bisher gesagt wurde.",
-    "The conversation goes on in the terminal.": "Das Gespräch geht im Terminal weiter.",
-    "Copied: {command}. Paste it into a terminal on the computer Hermes runs on.":
-        "Kopiert: {command}. In ein Terminal auf dem Rechner einfügen, auf dem Hermes läuft.",
-    "No terminal found. Copied: {command}": "Kein Terminal gefunden. Kopiert: {command}",
-    "New profile …": "Neues Profil …",
-    "A new Hermes profile for {name}: its own key, memory and sessions, your model, and only tools that stay inside it.":
-        "Ein neues Hermes-Profil für {name}: eigener Schlüssel, eigenes Gedächtnis und eigene Gespräche, dein Modell und nur Werkzeuge, die im Profil bleiben.",
-    "No Hermes profile with its own key yet: make one with New profile …":
-        "Noch kein Hermes-Profil mit eigenem Schlüssel: eins anlegen mit Neues Profil …",
-    "Lock this profile": "Dieses Profil abriegeln",
-    "Murmel cannot check what the profile {profile} may do: {err}":
-        "Murmel kann nicht prüfen, was das Profil {profile} darf: {err}",
-    "every tool": "alle Werkzeuge",
-    "Through Murmel the profile {profile} may reach this whole computer ({tools}): your files and keys too. Lock it first, so it keeps to its own things.":
-        "Über Murmel kann das Profil {profile} auf diesen ganzen Rechner zugreifen ({tools}), auch auf deine Dateien und Schlüssel. Riegle es erst ab, damit es bei seinen eigenen Sachen bleibt.",
-    "Locked: through Murmel {profile} now has only web search, its own memory, sessions, skills and to-do list, and its own MCP servers.":
-        "Abgeriegelt: Über Murmel hat {profile} jetzt nur noch Websuche, eigenes Gedächtnis, eigene Gespräche, Skills und Aufgaben und seine eigenen MCP-Server.",
-    "New Hermes profile": "Neues Hermes-Profil",
-    "Name of the profile (lowercase letters and digits):": "Name des Profils (Kleinbuchstaben und Ziffern):",
-    "Profile {profile} is made: its own key, your model, only its own things. Restart Hermes once (hermes gateway restart) so that it answers for it.":
-        "Profil {profile} ist angelegt: eigener Schlüssel, dein Modell, nur seine eigenen Sachen. Hermes einmal neu starten (hermes gateway restart), damit es dafür antwortet.",
-    "Ask Pi": "Frag Pi",
-    "Pi on this computer": "Pi auf diesem PC",
-    "\"Ask Pi\" in the circle: your own Pi (pi.dev), with the model you set up for it":
-        "„Frag Pi“ im Kreis: dein eigenes Pi (pi.dev), mit dem Modell, das du dort eingerichtet hast",
-    "Murmel starts the program pi on this computer for each question, with the model\nyou set up in Pi (a subscription, an API key or a model on this computer). It gets\nthe same window context. Place it in the circle under Circle.":
-        "Murmel startet für jede Frage das Programm pi auf diesem PC, mit dem Modell, das du\nin Pi eingerichtet hast (Abo, API-Schlüssel oder ein Modell auf diesem PC). Es bekommt\ndenselben Fensterinhalt. Auf einen Platz im Kreis legst du es unter Kreis.",
-    "Use my own Pi setup: my extensions, skills and MCP servers":
-        "Mein eigenes Pi nutzen: meine Erweiterungen, Skills und MCP-Server",
-    "Pi then brings what you set up for it, so it can reach your mail or calendar.\nPi does not ask before it uses a tool. It still cannot change files or run\nprograms on this computer.":
-        "Pi bringt dann mit, was du dafür eingerichtet hast, und kommt so an Mail oder Kalender.\nPi fragt nicht, bevor es ein Werkzeug nutzt. Dateien ändern oder Programme starten\nkann es auf diesem PC weiterhin nicht.",
-    "empty = Pi's default model": "leer = Pis Standardmodell",
-    "A model as Pi names it, e.g. anthropic/claude-sonnet-5-5 or local/qwen3.8-27b (pi --list-models).":
-        "Ein Modell so, wie Pi es nennt, z. B. anthropic/claude-sonnet-5-5 oder local/qwen3.8-27b (pi --list-models).",
-    "Pi model:": "Pi-Modell:",
-    "Pi is not installed on this computer. Install it from pi.dev, set up a model once by typing pi in a terminal, then open these settings again.":
-        "Pi ist auf diesem PC nicht installiert. Installieren über pi.dev, einmal im Terminal pi eingeben und ein Modell einrichten, dann diese Einstellungen neu öffnen.",
-    "Claude Code is not installed on this computer. Install it from claude.com/claude-code, sign in once by typing claude in a terminal, then open these settings again.":
-        "Claude Code ist auf diesem PC nicht installiert. Installieren über claude.com/claude-code, einmal im Terminal claude eingeben und anmelden, dann diese Einstellungen neu öffnen.",
-    "Also send a picture of the window (the bot needs a model that reads images)":
-        "Auch ein Bild des Fensters senden (der Bot braucht ein Modell, das Bilder liest)",
-    "Taken when the hotkey goes down, sent only with \"Ask your bot\".\n"
-    "Whatever the window shows goes to the bot address above.\n"
-    "Hermes: set model.supports_vision: true, otherwise every picture is\n"
-    "first described in text, which takes many seconds (see README).":
-        "Aufgenommen beim Drücken der Taste, gesendet nur mit „Frag deinen Bot\".\n"
-        "Was das Fenster zeigt, geht an die Bot-Adresse oben.\n"
-        "Hermes: model.supports_vision: true setzen, sonst wird jedes Bild\n"
-        "erst in Text beschrieben, und das dauert viele Sekunden (siehe README).",
-    "as the service is set up": "wie im Dienst eingestellt",
-    "as set up in Claude Code": "wie in Claude Code eingestellt",
-    "as set up in Pi": "wie in Pi eingestellt",
-    "maximum": "maximal",
-    "How long Claude thinks before it answers, unless you pick it in the circle.":
-        "Wie lange Claude nachdenkt, bevor es antwortet, außer du wählst es im Kreis.",
-    "How long Pi thinks before it answers, unless you pick it in the circle.":
-        "Wie lange Pi nachdenkt, bevor es antwortet, außer du wählst es im Kreis.",
-    "off — fastest": "aus — am schnellsten",
-    "short": "kurz",
     "normal": "normal",
-    "Thinking:": "Nachdenken:",
-    "thorough": "gründlich",
-    "Off": "Aus",
-    "Short": "Kurz",
-    "Normal": "Normal",
-    "Thorough": "Gründlich",
-    "Maximum": "Maximal",
-    "With picture": "Mit Bild",
-    # Cards from the bot's tools under the answer (cards.py)
-    "Mon": "Mo", "Tue": "Di", "Wed": "Mi", "Thu": "Do", "Fri": "Fr", "Sat": "Sa", "Sun": "So",
-    "… and {n} more": "… und {n} weitere",
-    "all day": "ganztägig",
-    "(no title)": "(ohne Titel)",
-    "due {day}": "fällig {day}",
-    "overdue": "überfällig",
-    "Email prepared, not sent": "E-Mail vorbereitet, nicht gesendet",
-    "Email sent": "E-Mail gesendet",
-    "Done": "Erledigt",
-    "Please confirm": "Bitte bestätigen",
-    "I mean {who}.": "Ich meine {who}.",
-    "Which one do you mean?": "Wen meinst du?",
-    "Attachments": "Anhänge",
-    "Filed in Paperless": "In Paperless abgelegt",
-    "Letter drafted": "Brief entworfen",
-    "Invoice drafted, no number yet": "Rechnung entworfen, noch ohne Nummer",
-    "Quote drafted, no number yet": "Angebot entworfen, noch ohne Nummer",
-    "Still missing on the sheet: {what}": "Auf dem Blatt fehlt noch: {what}",
-    "Address not known": "Adresse unbekannt",
-    "Nobody has written to {address} yet.": "An {address} wurde noch nie geschrieben.",
-    "Did you mean:": "Meintest du:",
-    "Say or type the right address.": "Sag oder tippe die richtige Adresse.",
-    "WhatsApp drafted, not sent": "WhatsApp entworfen, nicht gesendet",
-    "Photos": "Fotos",
+    # The first start (welcome.py)
     "Welcome to Murmel": "Willkommen bei Murmel",
-    "I have a code from another Murmel PC": "Ich habe einen Code von einem anderen Murmel-PC",
-    "dictate://… (from the workstation: Connect devices → Computer)": "dictate://… (vom Arbeitsplatz: Geräte verbinden → Computer)",
-    "That PC then does the speech recognition, the written text and the bot for this one.": "Dieser PC übernimmt dann Spracherkennung, geschriebenen Text und Bot für diesen hier.",
     "Everything on this PC (offline, free)": "Alles auf diesem PC (offline, kostenlos)",
     "Downloads the speech recognition once (~640 MB). Nothing leaves this PC.": "Lädt einmal die Spracherkennung herunter (~640 MB). Nichts verlässt diesen PC.",
-    "Set it up myself (cloud service, bot)": "Selbst einrichten (Cloud-Dienst, Bot)",
+    "Set it up myself (cloud service)": "Selbst einrichten (Cloud-Dienst)",
     "All settings, step by step.": "Alle Einstellungen, Schritt für Schritt.",
-    "Found on the clipboard.": "In der Zwischenablage gefunden.",
     "This key starts a dictation, in any program.": "Diese Taste startet ein Diktat, in jedem Programm.",
     "Hold the key while speaking, let go: the text appears": "Taste beim Sprechen halten, loslassen: der Text erscheint",
     "Tap to start, tap again to stop": "Einmal tippen zum Starten, nochmal zum Beenden",
-    "While holding, move the mouse a little in one direction to choose what happens to the text: written text, a translation, or a question to your bot.": "Beim Halten die Maus ein Stück in eine Richtung bewegen, um zu wählen, was mit dem Text passiert: geschriebener Text, eine Übersetzung oder eine Frage an deinen Bot.",
     "Your words appear here.": "Hier erscheinen deine Worte.",
     "Everything else, any time: Settings in the Murmel window or the tray menu.": "Alles Weitere jederzeit: Einstellungen im Murmel-Fenster oder im Tray-Menü.",
     "How should Murmel work?": "Wie soll Murmel arbeiten?",
@@ -256,158 +120,12 @@ DE = {
     "Try it": "Ausprobieren",
     "Click into the field, hold {key}, say a sentence and let go.": "Klick in das Feld, halte {key}, sag einen Satz und lass los.",
     "Click into the field, tap {key}, say a sentence and tap it again.": "Klick in das Feld, tippe {key}, sag einen Satz und tippe nochmal.",
-    "That is not a code from \"Connect devices\". It starts with dictate://": "Das ist kein Code aus „Geräte verbinden“. Er beginnt mit dictate://",
     "The speech recognition is still loading; you can try it once it is there.": "Die Spracherkennung lädt noch; ausprobieren geht, sobald sie da ist.",
     "Ready.": "Bereit.",
     "Loading the speech recognition: {status}": "Spracherkennung wird geladen: {status}",
-    "Copy invitation": "Einladung kopieren",
-    "A message with the download link and the code, to send to the person (only to them: whoever has the code can use this PC's Dictate).": "Eine Nachricht mit Download-Link und Code für die Person (nur an sie: wer den Code hat, kann Dictate auf diesem PC nutzen).",
-    "Copy this code there and start Brepper: the first start finds it by itself (later: Settings → General → <b>Use a workstation</b>).": "Dort diesen Code kopieren und Brepper starten: Der erste Start findet ihn von selbst (später: Einstellungen → Allgemein → <b>Arbeitsplatz verwenden</b>).",
-    "You can use Brepper Dictate with my PC:": "Du kannst Brepper Dictate mit meinem PC nutzen:",
-    "1. Install it: {url}": "1. Installieren: {url}",
-    "2. Copy this whole message and start Brepper. It finds the code by itself.": "2. Diese ganze Nachricht kopieren und Brepper starten. Es findet den Code von selbst.",
-    "You also need the Tailscale app (tailscale.com/download), signed in as: {account}": "Du brauchst außerdem die Tailscale-App (tailscale.com/download), angemeldet als: {account}",
-    "Brepper asks you once to sign in to Tailscale in the browser, with the same account as my PC.": "Brepper bittet dich einmal, dich im Browser bei Tailscale anzumelden, mit demselben Konto wie mein PC.",
-    "File": "Datei",
-    "Loading…": "Lädt…",
-    "Open in browser": "Im Browser öffnen",
-    "This link has expired. Ask again for the file.": "Der Link ist abgelaufen. Frag noch einmal nach der Datei.",
-    "The file could not be loaded.": "Die Datei ließ sich nicht laden.",
-    "… {n} more pages in the browser": "… {n} weitere Seiten im Browser",
-    "Already in Paperless": "Schon in Paperless",
-    "visible to {who}": "sichtbar für {who}",
-    "only you": "nur dich",
-    "the parents": "die Eltern",
-    "everyone at home": "alle zu Hause",
-    "the business": "die Firma",
-    "To:": "An:",
-    "Subject:": "Betreff:",
-    "From:": "Von:",
-    "Text:": "Text:",
-    "Edit": "Bearbeiten",
-    "Edit email": "E-Mail bearbeiten",
-    "The bot prepares the email again with your changes. Nothing is sent yet.":
-        "Der Bot bereitet die E-Mail mit deinen Änderungen neu vor. Gesendet wird noch nichts.",
-    "Prepare the email again with exactly this, word for word, without rewording anything; do not send it yet.":
-        "Bereite die E-Mail genau so neu vor, Wort für Wort, ohne etwas umzuformulieren; noch nicht senden.",
-    "Keep the attachments: {files}": "Die Anhänge bleiben: {files}",
-    "Attachment:": "Anhang:",
-    "Events": "Termine",
-    "Tasks": "Aufgaben",
-    "Contacts": "Kontakte",
-    "Documents": "Dokumente",
-    "Bills": "Rechnungen",
-    "Model:": "Modell:",
-    "The server answered HTTP {code}.": "Der Server antwortete mit HTTP {code}.",
-    "That Hermes profile has no API key.": "Dieses Hermes-Profil hat keinen API-Schlüssel.",
-    "Enter the address of the connection.": "Gib die Adresse der Verbindung ein.",
-    "no bot": "kein Bot",
-    "bot: Hermes profile {name}": "Bot: Hermes-Profil {name}",
-    "bot: own connection": "Bot: eigene Verbindung",
-    "bot: yours (the workstation's)": "Bot: deiner (der Workstation)",
-    "Yours: this workstation's bot": "Deiner: der Bot dieser Workstation",
-    "Only for your own devices: this bot knows you, your memory, calendar and mail.":
-        "Nur für deine eigenen Geräte: Dieser Bot kennt dich, deine Erinnerungen, Termine und Mails.",
-    "Belongs to:": "Gehört:",
-    "me": "mir",
-    "someone else": "jemand anderem",
-    "Hermes profile {name}": "Hermes-Profil {name}",
-    "Until you choose, this device gets no bot. \"Me\": your bot, which knows your memory, calendar and mail. "
-    "\"Someone else\": their own Hermes profile or no bot.":
-        "Bis du wählst, bekommt dieses Gerät keinen Bot. „Mir“: dein Bot, der deine Erinnerungen, Termine und Mails "
-        "kennt. „Jemand anderem“: das eigene Hermes-Profil der Person oder kein Bot.",
-    "{name} uses your bot.": "{name} nutzt deinen Bot.",
-    "{name} reaches only the Hermes profile {profile}.": "{name} erreicht nur das Hermes-Profil {profile}.",
-    "{name} gets no bot. A Hermes profile of their own: hermes profile create <name>, then \"Bot…\" in the list "
-    "below.":
-        "{name} bekommt keinen Bot. Ein eigenes Hermes-Profil: hermes profile create <name>, dann unten in der Liste "
-        "„Bot …“.",
-    "The workstation gives this computer no bot (there: Connect devices, \"Bot…\").":
-        "Die Workstation gibt diesem Computer keinen Bot (dort: Geräte verbinden, „Bot …“).",
-    "Without picture": "Ohne Bild",
-    "How long the bot thinks before it answers, unless you pick it in the circle:\n"
-    "move past \"Ask your bot\" into the outer arc. Off answers fastest.":
-        "Wie lange der Bot vor der Antwort nachdenkt, wenn du es nicht im Kreis wählst:\n"
-        "über „Frag deinen Bot\" hinaus in den äußeren Bogen ziehen. Aus antwortet am schnellsten.",
-    # Updates (updater.py)
-    "Check for updates": "Nach Updates suchen",
-    "Murmel — update": "Murmel — Update",
-    "Murmel {version} is ready.": "Murmel {version} ist da.",
-    "You have {current}. Install now? Dictate restarts afterwards.":
-        "Du hast {current}. Jetzt installieren? Dictate startet danach neu.",
-    "Install": "Installieren",
-    "Update source:": "Update-Quelle:",
-    "brepper.com (leave empty)": "brepper.com (leer lassen)",
-    "Where Dictate looks for updates. Leave empty for the releases on brepper.com.\n"
-    "Developers can enter a local folder with test builds (file:///...).":
-        "Wo Dictate nach Updates schaut. Leer lassen für die Versionen von brepper.com.\n"
-        "Entwickler können einen lokalen Ordner mit Testbauten eintragen (file:///...).",
-    "Install update to {version}": "Update auf {version} installieren",
-    "Update {version}": "Update {version}",
-    "Murmel {version} is ready. Tray menu → Install update.":
-        "Murmel {version} ist da. Tray-Menü → Update installieren.",
-    "Murmel is up to date ({version}).": "Murmel ist aktuell ({version}).",
-    "Downloading update {version}...": "Lade Update {version} ...",
-    "Update failed: {err}": "Update fehlgeschlagen: {err}",
-    "This copy of Dictate cannot update itself.": "Diese Dictate-Installation kann sich nicht selbst aktualisieren.",
-    "The update feed names an odd file: {name}": "Die Update-Liste nennt eine ungültige Datei: {name}",
-    "Could not read the update feed: {err}": "Die Update-Liste ließ sich nicht lesen: {err}",
-    "The update is not signed with the Dictate key. Nothing was installed.":
-        "Das Update ist nicht mit dem Dictate-Schlüssel signiert. Es wurde nichts installiert.",
-    "The update file is missing from the signed list. Nothing was installed.":
-        "Die Update-Datei fehlt in der signierten Liste. Es wurde nichts installiert.",
-    "The download does not match its signature. Nothing was installed.":
-        "Der Download passt nicht zur Signatur. Es wurde nichts installiert.",
-    "Installing the update failed: {why}": "Die Installation des Updates ist fehlgeschlagen: {why}",
-    "Send the window with the question (program, title, browser address, marked text)":
-        "Fenster mit der Frage senden (Programm, Titel, Browser-Adresse, markierter Text)",
-    "Insert": "Einfügen",
-    "Closes this window and inserts the answer where the cursor was.":
-        "Schließt dieses Fenster und fügt die Antwort dort ein, wo der Cursor war.",
-    "Closes this window and inserts the draft where the cursor was.":
-        "Schließt dieses Fenster und fügt den Entwurf dort ein, wo der Cursor war.",
-    "Closes this window and inserts only this text where the cursor was.":
-        "Schließt dieses Fenster und fügt nur diesen Text dort ein, wo der Cursor war.",
-    "Copies only this text.": "Kopiert nur diesen Text.",
-    "Asking...": "Frage läuft ...",
-    "The bot sent an empty answer.": "Der Bot hat eine leere Antwort geschickt.",
-    "Saved.": "Gespeichert.",
-    "leave empty if the service has only one": "leer lassen, wenn der Dienst nur eines hat",
-    "Optional: \"Ask your bot\" in the circle sends a spoken question, together with the "
-    "program and window title you were in and any marked text, to your own assistant "
-    "and shows the answer at the pointer. Any service with an OpenAI-compatible chat API "
-    "works: Hermes, Open WebUI, LiteLLM, LM Studio, Ollama, n8n. Without a URL there is "
-    "no bot and nothing is sent.":
-        "Optional: „Frag deinen Bot\" im Kreis schickt eine gesprochene Frage zusammen mit dem "
-        "Programm und Fenstertitel, in dem du warst, und markiertem Text an deinen eigenen "
-        "Assistenten und zeigt die Antwort am Mauszeiger. Jeder Dienst mit OpenAI-kompatibler "
-        "Chat-Schnittstelle geht: Hermes, Open WebUI, LiteLLM, LM Studio, Ollama, n8n. Ohne URL "
-        "gibt es keinen Bot und es wird nichts gesendet.",
-    "Base URL of the chat API, usually ending in /v1.\n"
-    "Hermes: http://127.0.0.1:8642/v1   Ollama: http://127.0.0.1:11434/v1\n"
-    "Your question and the window context go to this address.":
-        "Basis-URL der Chat-Schnittstelle, meist mit /v1 am Ende.\n"
-        "Hermes: http://127.0.0.1:8642/v1   Ollama: http://127.0.0.1:11434/v1\n"
-        "Deine Frage und der Fensterkontext gehen an diese Adresse.",
-    "Your bot at {url} does not answer. Is it running?": "Dein Bot unter {url} antwortet nicht. Läuft er?",
-    "Your bot took too long to answer.": "Dein Bot hat zu lange für die Antwort gebraucht.",
-    "Your bot did not accept the key. Check it in Settings → Bot.":
-        "Dein Bot hat den Schlüssel nicht angenommen. Prüfe ihn unter Einstellungen → Bot.",
-    "Your bot answered with error {code}.": "Dein Bot hat mit Fehler {code} geantwortet.",
-    "Your bot answered with error {code}: {detail}": "Dein Bot hat mit Fehler {code} geantwortet: {detail}",
-    "Asking your bot failed: {err}": "Die Frage an deinen Bot ist fehlgeschlagen: {err}",
-    # The phone asks Claude / Pi through this PC (server/agents.py)
-    "Claude and Pi on this PC are only for the owner's devices.":
-        "Claude und Pi auf diesem PC sind nur für die Geräte des Besitzers da.",
-    "{agent} is not installed on this PC.": "{agent} ist auf diesem PC nicht installiert.",
-    "{agent} is switched off on this PC. Switch it on in Murmel: Settings → Bot.":
-        "{agent} ist auf diesem PC ausgeschaltet. Einschalten in Murmel: Einstellungen → Bot.",
-    "{agent} is busy right now, try again in a moment.": "{agent} ist gerade beschäftigt, gleich nochmal versuchen.",
-    "{agent} could not be started on this PC.": "{agent} ließ sich auf diesem PC nicht starten.",
     "API key works.": "API-Key funktioniert.",
     "API key rejected.": "API-Key abgelehnt.",
     # provider / model labels from core.PROVIDERS
-    "Dictate server (own PC or VPS)": "Dictate-Server (eigener PC oder VPS)",
     "Local (Parakeet, CPU offline)": "Lokal (Parakeet, CPU offline)",
     "Parakeet v3 (25 languages: English, Polish, French … int8)": "Parakeet v3 (25 Sprachen: Englisch, Polnisch, Französisch … int8)",
     "whisper-large-v3-turbo (fastest)": "whisper-large-v3-turbo (am schnellsten)",
@@ -415,178 +133,29 @@ DE = {
     "gpt-4o-mini-transcribe (fast · cheap)": "gpt-4o-mini-transcribe (schnell · günstig)",
     "gpt-4o-transcribe (best quality)": "gpt-4o-transcribe (beste Qualität)",
     "whisper-1 (classic)": "whisper-1 (klassisch)",
-    "The server's model (Parakeet, CPU)": "Das Modell des Servers (Parakeet, CPU)",
     "parakeet-primeline (German, int8)": "parakeet-primeline (Deutsch, int8)",
 
-    # --- Settings: written-text tab ---------------------------------------
-    "Written text through the modes of the pie menu (without a mode the dictation is typed as spoken)":
-        "Schrifttext über die Modi im Kreis (ohne Modus wird das Diktat wie gesprochen eingefügt)",
-    "Optional. A local Gemma 4 model (llama.cpp) removes filler words and\n"
-    "false starts, fixes punctuation and spelling, and keeps your wording.\n"
-    "If the model is slow or missing, the raw transcript is typed instead.":
-        "Optional. Ein lokales Gemma-4-Modell (llama.cpp) entfernt Füllwörter und\n"
-        "Versprecher, korrigiert Zeichensetzung und Rechtschreibung und behält deine\n"
-        "Formulierungen. Ist das Modell langsam oder fehlt es, wird der Rohtext getippt.",
-    "Built-in — Dictate downloads llama.cpp and a Gemma 4 model":
-        "Eingebaut — Dictate lädt llama.cpp und ein Gemma-4-Modell herunter",
-    "A server that is already running (Ollama, LM Studio, llama-server, vLLM …)":
-        "Ein bereits laufender Server (Ollama, LM Studio, llama-server, vLLM …)",
-    "Model source:": "Modellquelle:",
-    "Base URL of an OpenAI-compatible server, usually ending in /v1.\n"
-    "Ollama: http://127.0.0.1:11434/v1   LM Studio: http://127.0.0.1:1234/v1\n"
-    "llama-server: http://127.0.0.1:8080/v1   vLLM: http://host:8000/v1\n"
-    "Text leaves this machine only if the URL points to another one.":
-        "Basis-URL eines OpenAI-kompatiblen Servers, meist mit /v1 am Ende.\n"
-        "Ollama: http://127.0.0.1:11434/v1   LM Studio: http://127.0.0.1:1234/v1\n"
-        "llama-server: http://127.0.0.1:8080/v1   vLLM: http://host:8000/v1\n"
-        "Text verlässt diesen Rechner nur, wenn die URL auf einen anderen zeigt.",
-    "Server URL:": "Server-URL:",
-    "e.g. gemma4:e2b — leave empty if the server serves one model":
-        "z. B. gemma4:e2b — leer lassen, wenn der Server nur ein Modell bedient",
-    "Model name:": "Modellname:",
-    "optional": "optional",
-    "API key:": "API-Key:",
-    "Test connection": "Verbindung testen",
-    "Where llama.cpp runs the model.\n"
-    "GPU: much faster, usually well under a second per dictation; the model\n"
-    "    stays in VRAM (about 2.5 GB for E2B) while Dictate runs.\n"
-    "CPU: works on any machine, but slower — expect a second or more per\n"
-    "    dictation and several seconds for a long one, depending on the CPU.\n"
-    "    Raise \"Give up after\" accordingly.\n"
-    "Auto picks the NVIDIA build when an NVIDIA driver is present, else CPU.\n"
-    "Changing this downloads the matching llama.cpp build (CUDA ~1.3 GB,\n"
-    "Vulkan ~150 MB, CPU ~30 MB) and restarts the model.":
-        "Wo llama.cpp das Modell ausführt.\n"
-        "GPU: wesentlich schneller, meist deutlich unter einer Sekunde pro Diktat;\n"
-        "    das Modell bleibt im VRAM (etwa 2,5 GB bei E2B), solange Dictate läuft.\n"
-        "CPU: läuft auf jedem Rechner, aber langsamer — eine Sekunde oder mehr pro\n"
-        "    Diktat, mehrere Sekunden bei langen, je nach Prozessor.\n"
-        "    \"Aufgeben nach\" entsprechend erhöhen.\n"
-        "Auto nimmt den NVIDIA-Build, wenn ein NVIDIA-Treiber da ist, sonst CPU.\n"
-        "Ein Wechsel lädt den passenden llama.cpp-Build (CUDA ~1,3 GB,\n"
-        "Vulkan ~150 MB, CPU ~30 MB) und startet das Modell neu.",
-    "Run on:": "Ausführen auf:",
-    "CPU threads for llama-server. Only matters when running on the CPU.":
-        "CPU-Threads für llama-server. Nur relevant bei Ausführung auf der CPU.",
-    "If the model takes longer than this, the raw transcript is typed.":
-        "Braucht das Modell länger, wird der Rohtext getippt.",
-    "Give up after:": "Aufgeben nach:",
-    "Runtime + model:": "Laufzeit + Modell:",
-    "Download": "Herunterladen",
-    "Names and terms — one per line (optional). Fixes words the recognizer spells by sound:":
-        "Namen und Begriffe — einer pro Zeile (optional). Korrigiert Wörter, die die Erkennung nach Gehör schreibt:",
-    "How you write — paste a few of your own texts (optional):":
-        "So schreibst du — ein paar eigene Texte einfügen (optional):",
-    "Your own messages, posts or mails. The model matches this voice.":
-        "Eigene Nachrichten, Beiträge oder Mails. Das Modell übernimmt diesen Ton.",
-    "Per window — one line each, \"word in window title = instructions\"; \"* = ...\" is the default:":
-        "Pro Fenster — eine Zeile je Ziel, \"Wort im Fenstertitel = Anweisung\"; \"* = ...\" ist der Standard:",
-    "The word on the left is looked for in the title and program name of the\n"
-    "window that will receive the text (case does not matter). The first\n"
-    "match wins. On GNOME Wayland the window title is not available, so\n"
-    "the default line is used there.":
-        "Das Wort links wird in Titel und Programmname des Fensters gesucht, das\n"
-        "den Text bekommt (Groß-/Kleinschreibung egal). Der erste Treffer gewinnt.\n"
-        "Auf GNOME Wayland ist der Fenstertitel nicht verfügbar, dort gilt die\n"
-        "Standardzeile.",
-    "Pie menu — hold the hotkey and move the mouse towards a mode (or tap an arrow key). "
-    "One per line, \"Name = instructions\"; empty = no pie menu:":
-        "Kreismenü — Hotkey halten und die Maus Richtung Modus bewegen (oder eine Pfeiltaste tippen). "
-        "Eine Zeile je Modus, \"Name = Anweisung\"; leer = kein Kreismenü:",
-    "Email signature (optional) — added word for word below the email. "
-    "Leave empty if your mail program adds one:":
-        "E-Mail-Signatur (optional) — wird wörtlich unter die E-Mail gesetzt. "
-        "Leer lassen, wenn dein Mailprogramm sie selbst einfügt:",
-    "Best regards\nYour name": "Viele Grüße\nDein Name",
-    "Added to every mode with {signature} in its instructions, like the Email mode.":
-        "Wird an jeden Modus mit {signature} in der Anweisung angehängt, zum Beispiel an E-Mail.",
-    "The first mode sits at 12 o'clock, the rest follow clockwise. No\n"
-    "movement = as spoken, on one line. Only the direction counts, the pointer\n"
-    "may leave the circle. Arrow keys pick the nearest segment; with a\n"
-    "modifier as hotkey prefer the mouse, since Ctrl+Arrow also reaches\n"
-    "the program you are typing into.":
-        "Der erste Modus liegt auf 12 Uhr, die weiteren folgen im Uhrzeigersinn.\n"
-        "Keine Bewegung = wie gesprochen, in einer Zeile. Nur die Richtung zählt, der Zeiger\n"
-        "darf den Kreis verlassen. Pfeiltasten wählen das nächste Segment; mit\n"
-        "einer Modifier-Taste als Hotkey lieber die Maus nehmen, weil Strg+Pfeil\n"
-        "auch im Zielprogramm ankommt.",
-    "Not available on this platform.": "Auf dieser Plattform nicht verfügbar.",
-    "Installed and ready (llama.cpp {build}, {device}).": "Installiert und bereit (llama.cpp {build}, {device}).",
-    "Re-download": "Erneut herunterladen",
-    "Not installed. Download is about {need} GB; {free} GB free on disk.":
-        "Nicht installiert. Download etwa {need} GB; {free} GB frei auf der Platte.",
-    "Download (~{need} GB)": "Herunterladen (~{need} GB)",
-    "Murmel — written text": "Murmel — Schrifttext",
-    "Written text needs a language model.": "Schrifttext braucht ein Sprachmodell.",
-    "Do you already run one (Ollama, LM Studio, llama-server, vLLM …)? Then Dictate "
-    "only sends requests to it and downloads nothing.\n\n"
-    "Otherwise Dictate can download llama.cpp and Gemma 4 (about {need} GB) into "
-    "{dir}. Nothing is downloaded until you confirm.":
-        "Läuft bei dir schon eines (Ollama, LM Studio, llama-server, vLLM …)? Dann schickt "
-        "Dictate nur Anfragen dorthin und lädt nichts herunter.\n\n"
-        "Sonst kann Dictate llama.cpp und Gemma 4 (etwa {need} GB) nach {dir} laden. "
-        "Ohne deine Bestätigung wird nichts heruntergeladen.",
-    "Use my running server": "Meinen laufenden Server nutzen",
-    "Download Gemma 4 ({need} GB)": "Gemma 4 herunterladen ({need} GB)",
-    "Murmel — download": "Murmel — Download",
-    "Download about {need} GB (llama.cpp {build} for {device} and {model}) into\n"
-    "{dir}?\n\n{free} GB free on that disk.":
-        "Etwa {need} GB herunterladen (llama.cpp {build} für {device} und {model}) nach\n"
-        "{dir}?\n\n{free} GB frei auf dieser Platte.",
-    # device labels from polish.DEVICES
-    "Auto (GPU if an NVIDIA driver is found, else CPU)": "Auto (GPU, wenn ein NVIDIA-Treiber da ist, sonst CPU)",
-    "NVIDIA GPU (CUDA 13.4 driver or newer)": "NVIDIA-GPU (CUDA-13.4-Treiber oder neuer)",
-    "Any GPU (Vulkan)": "Beliebige GPU (Vulkan)",
-    "CPU only": "Nur CPU",
-    "Auto (the Mac's graphics chip)": "Automatisch (der Grafikchip des Macs)",
-    # model labels from polish.MODELS
-    "Gemma 4 E2B — QAT Q4_0 (3.4 GB, fast, fits any GPU/CPU)": "Gemma 4 E2B — QAT Q4_0 (3,4 GB, schnell, passt auf jede GPU/CPU)",
-    "Gemma 4 E2B — Q8_0 (5 GB, best E2B quality)": "Gemma 4 E2B — Q8_0 (5 GB, beste E2B-Qualität)",
-    "Gemma 4 E4B — QAT Q4_0 (5.2 GB, smarter, still quick)": "Gemma 4 E4B — QAT Q4_0 (5,2 GB, klüger, noch schnell)",
-    "Gemma 4 E4B — Q8_0 (8 GB, best quality)": "Gemma 4 E4B — Q8_0 (8 GB, beste Qualität)",
 
     # --- Main window ----------------------------------------------------------
     "Settings": "Einstellungen",
     "Ready": "Bereit",
     "Last transcription:": "Letzte Erkennung:",
     "Show window": "Fenster anzeigen",
-    "Written text (polish)": "Schrifttext (Aufbereitung)",
     "Quit": "Beenden",
-    "Polishing...": "Aufbereiten...",
-    "Polishing is on but not installed — open Settings": "Schrifttext ist an, aber nicht installiert — Einstellungen öffnen",
-    "Polishing: {err}": "Aufbereitung: {err}",
     "Optional: {label}": "Optional: {label}",
     "Push-to-talk": "Push-to-talk",
     "Toggle": "Umschalten",
     "     Min hold: {thr}s": "     Mindestens halten: {thr}s",
-    "     Written text: on": "     Schrifttext: an",
     "Mode: {mode}     Hotkey: {key}     Model: {model}{thr}{pol}": "Modus: {mode}     Hotkey: {key}     Modell: {model}{thr}{pol}",
     "Cancelled (combo)": "Abgebrochen (Tastenkombination)",
     "Recording cancelled after {held}s — another key or mouse button was pressed":
         "Aufnahme nach {held}s abgebrochen — eine andere Taste oder Maustaste wurde gedrückt",
     "Discarded (held {dur}s)": "Verworfen ({dur}s gehalten)",
-    "Verbatim": "Wörtlich",
-    "{n} windows": "{n} Fenster",
-    "1 window": "1 Fenster",
-    "Window": "Fenster",
-    "by Dirk Winiecki": "von Dirk Winiecki",
     "Free software under the GNU AGPL 3.0, without any warranty.": "Freie Software unter der GNU AGPL 3.0, ohne jede Gewährleistung.",
     "Source code": "Quellcode",
     "License": "Lizenz",
     "Additional terms": "Zusatzbedingungen",
     "Third-party licenses": "Lizenzen anderer",
-    "Spanish": "Spanisch",
-    "French": "Französisch",
-    "Italian": "Italienisch",
-    "Turkish": "Türkisch",
-    "Polish": "Polnisch",
-    "empty": "leer",
-    "Reset the circle": "Kreis zurücksetzen",
-    "Drag an entry onto a place of the circle. Drag it off the circle to empty the place.": "Zieh einen Eintrag auf einen Platz im Kreis. Zieh ihn aus dem Kreis heraus, um den Platz zu leeren.",
-    "English": "Englisch",
-    "Email": "E-Mail",
-    "Short message": "Kurznachricht",
-    "Recording... ({name})": "Aufnahme... ({name})",
     "Recording...": "Aufnahme...",
     "No API key — open Settings": "Kein API-Key — Einstellungen öffnen",
     "Microphone: {err}": "Mikrofon: {err}",
@@ -595,8 +164,6 @@ DE = {
     "microphone was silent": "Mikrofon war stumm",
     "no speech recognised": "keine Sprache erkannt",
     "Nothing transcribed ({secs}s) — {why}": "Nichts erkannt ({secs}s) — {why}",
-    "Typed as spoken — polishing skipped: {err}": "Wie gesprochen getippt — Aufbereitung übersprungen: {err}",
-    "— as spoken{tag}: {raw}": "— wie gesprochen{tag}: {raw}",
     "Error: {msg}": "Fehler: {msg}",
     "Murmel keeps running in the background and still reacts to its key. "
     "Its icon in the notification area brings the window back; Quit is in the "
@@ -608,24 +175,10 @@ DE = {
     "Murmel is already running.": "Murmel läuft bereits.",
     "Murmel is switched off. Turn it on in Krake's Murmel menu.": "Murmel ist ausgeschaltet. Einschalten im Murmel-Menü von Krake.",
 
-    # --- core / polish / local_stt messages ----------------------------------
+    # --- core / local_stt messages ------------------------------------------
     "Typing failed ({tool} exit {code})": "Tippen fehlgeschlagen ({tool} Exit {code})",
-    "Typing failed ({err})": "Tippen fehlgeschlagen ({err})",
     "Downloading model (~640 MB, one-time) ...": "Lade Modell herunter (~640 MB, einmalig) ...",
     "Model downloaded.": "Modell heruntergeladen.",
-    "Unpacking {asset} ...": "Entpacke {asset} ...",
-    "{label}: connection lost, resuming ...": "{label}: Verbindung verloren, setze fort ...",
-    "{file}: starting ...": "{file}: startet ...",
-    "not enough disk space: {need} MB needed, {free} MB free": "zu wenig Speicherplatz: {need} MB nötig, {free} MB frei",
-    "No OpenAI-compatible server at {url}: {err}": "Kein OpenAI-kompatibler Server unter {url}: {err}",
-    "Server is up but has no model '{model}'. It offers: {names}": "Server läuft, hat aber kein Modell '{model}'. Er bietet: {names}",
-    "Server is up. Models: {names}": "Server läuft. Modelle: {names}",
-    "(none listed)": "(keine gelistet)",
-    "polishing is not installed": "Aufbereitung ist nicht installiert",
-    "polishing model is still loading": "Modell lädt noch",
-    "model returned nothing": "Modell hat nichts geliefert",
-    "llama-server exited with {code} (see {log})": "llama-server hat sich mit {code} beendet (siehe {log})",
-    "polishing runtime or model not installed": "Laufzeit oder Modell für die Aufbereitung nicht installiert",
 
     # --- Insert text by paste or key presses (#14) --------------------------
     "Insert text by:": "Text einfügen per:",
@@ -647,22 +200,12 @@ DE = {
         "Schickt den Text als Tastendrücke, einen je Zeichen. Lässt die Zwischenablage\n"
         "in Ruhe, aber langer Text braucht in manchen Terminals Sekunden.",
     "Pasting failed ({err})": "Einfügen fehlgeschlagen ({err})",
-    "The circle with Email, Short message and translations needs written text: switch it on in Settings > Written text. Until then the text arrives as spoken.":
-        "Der Kreis mit E-Mail, Kurznachricht und Übersetzungen braucht Schrifttext: Schalte ihn unter Einstellungen > Schrifttext ein. Bis dahin kommt der Text so, wie du ihn sprichst.",
-    "The text is on the clipboard: Cmd+V pastes it.": "Der Text liegt in der Zwischenablage: Cmd+V fügt ihn ein.",
-    "The text is in the Murmel window.": "Der Text steht im Fenster von Murmel.",
-    "macOS does not let Murmel type yet. Allow it under System Settings > Privacy & Security > Accessibility, then restart Murmel.":
-        "macOS lässt Murmel noch nicht tippen. Erlaube es unter Systemeinstellungen > Datenschutz & Sicherheit > Bedienungshilfen und starte Murmel danach neu.",
     "Pasting is not possible here ({err}); typing the text instead":
         "Einfügen geht hier nicht ({err}); der Text wird stattdessen getippt",
     "Typing failed: neither xdotool nor ydotool is installed":
         "Tippen fehlgeschlagen: weder xdotool noch ydotool ist installiert",
 
     # --- Vocabulary ----------------------------------------------------------
-    "Names and terms — one per line (optional). Fixes words the recognizer "
-    "spells by sound. \"Wrong -> Right\" replaces a word in every transcript:":
-        "Namen und Begriffe — einer pro Zeile (optional). Korrigiert Wörter, die die "
-        "Erkennung nach Gehör schreibt. \"Falsch -> Richtig\" ersetzt ein Wort in jeder Erkennung:",
     "A term is sent to Groq and OpenAI as the Whisper prompt (the local model\n"
     "has none) and given to the written-text model as its word list.\n"
     "\"Wrong -> Right\" is replaced in every transcript, whole words, any case,\n"
@@ -702,31 +245,6 @@ DE = {
     "Off — store nothing (deletes the history)": "Aus — nichts speichern (löscht den Verlauf)",
     "Keep everything": "Alles behalten",
     "{n} days": "{n} Tage",
-    "Conversations": "Gespräche",
-    "Conversations with the bot": "Gespräche mit dem Bot",
-    "Question": "Frage",
-    "Delete": "Löschen",
-    "Search in questions and answers ...": "In Fragen und Antworten suchen ...",
-    "Open in Murmel": "In Murmel öffnen",
-    "Opens the conversation in an answer window; a follow-up carries it on.": "Öffnet das Gespräch in einem Antwortfenster; eine Nachfrage führt es weiter.",
-    "Delete all conversations": "Alle Gespräche löschen",
-    "Delete all conversations with the bot on this computer?": "Alle Gespräche mit dem Bot auf diesem Computer löschen?",
-    "Could not read the conversations: {err}": "Die Gespräche ließen sich nicht lesen: {err}",
-    "The history is switched off in Settings; conversations are not kept either.": "Der Verlauf ist in den Einstellungen ausgeschaltet; Gespräche werden auch nicht aufbewahrt.",
-    "No conversations yet. Each one with \"Ask a bot\" is kept here.": "Noch keine Gespräche. Jedes mit „Ask a bot“ wird hier aufbewahrt.",
-    "{n} questions": "{n} Fragen",
-    "1 question": "1 Frage",
-    "1 picture attached": "1 Bild angehängt",
-    "Goes after the answer: \u201c{question}\u201d": "Geht nach der Antwort raus: \u201e{question}\u201c",
-    "Back into the field": "Zurück ins Feld",
-    "The language model behind the bot is not reachable. Trying again in {s} s ({n} of {total}).": "Das Sprachmodell hinter dem Bot ist nicht erreichbar. Neuer Versuch in {s} s ({n} von {total}).",
-    "No answer after {s} seconds. The bot or the language model behind it may not be reachable; the window keeps waiting.": "Nach {s} Sekunden noch keine Antwort. Der Bot oder das Sprachmodell dahinter ist vielleicht nicht erreichbar; das Fenster wartet weiter.",
-    "{n} pictures attached": "{n} Bilder angehängt",
-    "With the next question: {what}": "Mit der nächsten Frage: {what}",
-    "1 picture": "1 Bild",
-    "picture": "Bild",
-    "{n} pictures": "{n} Bilder",
-    "Remove": "Entfernen",
     "Every dictation is kept on this computer: time, program, the text as spoken\n"
     "and as written, for search, copying and statistics. Nothing leaves the machine.":
         "Jedes Diktat bleibt auf diesem Computer: Zeit, Programm, der Text wie gesprochen\n"
@@ -778,40 +296,14 @@ DE = {
     "Active days:": "Aktive Tage:",
     "Time saved:": "Gesparte Zeit:",
     "about {n} min (typing at {wpm} words a minute)": "etwa {n} min (gegen Tippen mit {wpm} Wörtern pro Minute)",
-    "{device}: {words} words, {minutes} min": "{device}: {words} Wörter, {minutes} min",
     # --- What this PC sees of other devices (C2, C3) --------------------------
-    "Count usage per person": "Nutzung pro Person zählen",
-    "This PC always counts how many dictations, minutes and words come in, never their text. "
-    "Switched off, it keeps only totals over all people and no names. In a company, numbers per "
-    "person can count as suited to monitoring employees (Germany: § 87 (1) no. 6 BetrVG, works "
-    "council); this is a hint, not legal advice.":
-        "Dieser PC zählt immer, wie viele Diktate, Minuten und Wörter ankommen, nie ihren Text. "
-        "Ausgeschaltet behält er nur Gesamtzahlen über alle Personen und keine Namen. In einer Firma "
-        "können schon Zahlen pro Person als zur Überwachung der Beschäftigten geeignet gelten "
-        "(§ 87 Abs. 1 Nr. 6 BetrVG, Betriebsrat); das ist ein Hinweis, keine Rechtsberatung.",
-    "Last 7 days: {d7} dictations, {m7} min · last 30 days: {d30} dictations, {m30} min, {w30} words":
-        "Letzte 7 Tage: {d7} Diktate, {m7} min · letzte 30 Tage: {d30} Diktate, {m30} min, {w30} Wörter",
-    "All devices together. ": "Alle Geräte zusammen. ",
-    "Keep dictations on this PC:": "Diktate auf diesem PC speichern:",
-    "Device from {when}: ": "Gerät vom {when}: ",
-    "Ask": "Fragen",
-    "Ask: the device asks its person. Only with their yes does this PC keep their dictations in its "
-    "history. Without it, it only counts how much they dictate.":
-        "Fragen: Das Gerät fragt seine Person. Nur mit ihrem Ja speichert dieser PC ihre Diktate in seinem "
-        "Verlauf. Ohne Ja zählt er nur, wie viel sie diktiert.",
-    "Asked": "Angefragt",
-    "Declined": "Abgelehnt",
-    "Close": "Schließen",
     "Copy": "Kopieren",
-    "Click to show the whole question": "Klicken: die ganze Frage zeigen",
-    "Click to fold the question": "Klicken: die Frage einklappen",
     "Copied": "Kopiert",
 
     # --- Settings: five pages ------------------------------------------------
     "Save": "Speichern",
     "Cancel": "Abbrechen",
     "General": "Allgemein",
-    "Circle": "Kreis",
     "Advanced": "Erweitert",
     "Dictation": "Diktieren",
     "Speech recognition": "Spracherkennung",
@@ -822,80 +314,15 @@ DE = {
         "Einer pro Zeile (optional). Korrigiert Wörter, die die Erkennung nach Gehör schreibt. "
         "\"Falsch -> Richtig\" ersetzt ein Wort in jeder Erkennung.",
     "Nothing to set for this provider.": "Für diesen Anbieter gibt es hier nichts einzustellen.",
-    "Updates": "Updates",
     "Settings most people never need to change.": "Einstellungen, die die meisten nie ändern müssen.",
-    "Connection": "Verbindung",
-    "What the bot gets": "Was der Bot bekommt",
-    "Hold the hotkey and move the mouse towards a place of the circle (or tap an arrow key); "
-    "let go to write there. Without a move the dictation is typed as spoken.":
-        "Halte den Hotkey und bewege die Maus Richtung eines Platzes im Kreis (oder tippe eine "
-        "Pfeiltaste); beim Loslassen wird dort geschrieben. Ohne Bewegung kommt das Diktat wörtlich.",
-    "The modes need a language model: set one up under \"Written text\". Until then "
-    "the circle shows only \"Ask your bot\", if a bot is set up.":
-        "Die Modi brauchen ein Sprachmodell: Richte es unter \"Schrifttext\" ein. Bis dahin zeigt "
-        "der Kreis nur \"Frag deinen Bot\", wenn ein Bot eingerichtet ist.",
-    "Modes": "Modi",
-    "One per line, \"Name = instructions for the model\". New modes appear "
-    "above as entries for the circle; empty = no modes.":
-        "Einer pro Zeile, \"Name = Anweisung an das Modell\". Neue Modi erscheinen oben als "
-        "Einträge für den Kreis; leer = keine Modi.",
-    "Written text through the modes of the circle": "Schrifttext über die Modi im Kreis",
-    "A language model turns the dictation into tidy text, an email or a short "
-    "message, depending on where you move in the circle. Without a mode the "
-    "dictation is typed as spoken.":
-        "Ein Sprachmodell macht aus dem Diktat sauberen Text, eine E-Mail oder eine Kurznachricht, "
-        "je nachdem, wohin du im Kreis gehst. Ohne Modus wird das Diktat wörtlich eingefügt.",
-    "Language model": "Sprachmodell",
-    "Your style": "Dein Stil",
 
-    # --- The example modes, shown in German; the model keeps the English ----
-    "Translate the text into natural English.": "Übersetze den Text in natürliches Englisch.",
-    "Write the dictation as a complete email in the language of the dictation (a German dictation: \"Betreff:\", \"Hallo\"; an English one: \"Subject:\", \"Hi\"): a subject line that names what the dictation is about in a few words of its own, a greeting, the body. The body contains every fact, name, date and number from the dictation and nothing else. When the dictation says who to write to (\"schreib dem Peter, dass ich morgen komme\"), that person is the recipient: greet them by name and write the message itself to them (\"Hallo Peter, ich komme morgen.\"). Use a placeholder in square brackets, like [Name], for anything else an email needs that was not said; the subject is never a placeholder. The email ends with the last sentence of the body: closing and signature are added later. {signature}":
-        "Schreib das Diktat als vollständige E-Mail in der Sprache des Diktats (ein deutsches Diktat: \"Betreff:\", \"Hallo\"; ein englisches: \"Subject:\", \"Hi\"): eine Betreffzeile, die in wenigen eigenen Worten nennt, worum es im Diktat geht, eine Anrede, der Text. Der Text enthält jede Tatsache, jeden Namen, jedes Datum und jede Zahl aus dem Diktat und sonst nichts. Sagt das Diktat, an wen geschrieben wird (\"schreib dem Peter, dass ich morgen komme\"), ist diese Person der Empfänger: Sprich sie mit Namen an und schreib die Nachricht selbst an sie (\"Hallo Peter, ich komme morgen.\"). Was eine E-Mail sonst braucht, aber nicht gesagt wurde, steht als Platzhalter in eckigen Klammern, etwa [Name]; der Betreff ist nie ein Platzhalter. Die E-Mail endet mit dem letzten Satz des Textes: Grußformel und Signatur kommen später dazu. {signature}",
-    "Write only the message the speaker wants to send, in the language of the dictation, in as few words as possible. Keep every fact, name, date, number and reason. Use short correct sentences; cut greetings, politeness and everything that repeats. Words like \"schreib dem Peter\" or \"sag der Anna\" name the recipient and stay out of the message, which speaks directly to that person. Examples: \"also ich wollte sagen dass ich heute leider später komme so gegen halb zehn weil die bahn ausgefallen ist\" -> \"Komme heute gegen halb zehn, die Bahn ist ausgefallen.\" | \"schreib dem jonas dass ich krank bin und er die präsentation am freitag übernehmen soll\" -> \"Ich bin krank. Übernimm bitte am Freitag die Präsentation.\" | \"sag der lena bitte ob sie mir bis montag die rechnung schicken kann\" -> \"Kannst du mir bis Montag die Rechnung schicken?\"":
-        "Schreib nur die Nachricht, die der Sprecher verschicken will, in der Sprache des Diktats und mit so wenigen Wörtern wie möglich. Behalte jede Tatsache, jeden Namen, jedes Datum, jede Zahl und jeden Grund. Schreib kurze, korrekte Sätze; streich Grüße, Höflichkeiten und alles, was sich wiederholt. Wörter wie \"schreib dem Peter\" oder \"sag der Anna\" nennen den Empfänger und gehören nicht in die Nachricht, die diese Person direkt anspricht. Beispiele: \"also ich wollte sagen dass ich heute leider später komme so gegen halb zehn weil die bahn ausgefallen ist\" -> \"Komme heute gegen halb zehn, die Bahn ist ausgefallen.\" | \"schreib dem jonas dass ich krank bin und er die präsentation am freitag übernehmen soll\" -> \"Ich bin krank. Übernimm bitte am Freitag die Präsentation.\" | \"sag der lena bitte ob sie mir bis montag die rechnung schicken kann\" -> \"Kannst du mir bis Montag die Rechnung schicken?\"",
 
     # --- Guided set-up on first start ----------------------------------------
-    "Murmel — Set up": "Murmel — Einrichtung",
     "Later": "Später",
     "Back": "Zurück",
     "Next": "Weiter",
     "Finish": "Fertig",
-    "Skip": "Überspringen",
     "Step {n} of {total} · {title}": "Schritt {n} von {total} · {title}",
-    "Your key and speech recognition": "Deine Taste und die Spracherkennung",
-    "Pick the key you hold while you speak. \"Local\" understands German offline on this "
-    "computer: download the model once (about 640 MB) and nothing leaves the machine.":
-        "Wähle die Taste, die du beim Sprechen hältst. \"Lokal\" versteht Deutsch offline auf diesem "
-        "Rechner: Lade das Modell einmal herunter (etwa 640 MB), dann verlässt nichts den Rechner.",
-    "Written text (optional)": "Schrifttext (optional)",
-    "A language model turns the dictation into tidy text or an email. If one already runs "
-    "here (Ollama, LM Studio, llama-server …), choose \"A server that is already running\", "
-    "enter its address and test it. Otherwise skip this step; you can add it later.":
-        "Ein Sprachmodell macht aus dem Diktat sauberen Text oder eine E-Mail. Läuft hier schon eins "
-        "(Ollama, LM Studio, llama-server …), wähle \"Ein bereits laufender Server\", trag die Adresse "
-        "ein und teste sie. Sonst überspring diesen Schritt; das geht auch später.",
-    "Your bot (optional)": "Dein Bot (optional)",
-    "If you run your own assistant (Hermes, Open WebUI, Ollama …), enter its address and "
-    "test it: \"Ask your bot\" then appears in the circle. Otherwise skip this step.":
-        "Wenn du einen eigenen Assistenten betreibst (Hermes, Open WebUI, Ollama …), trag seine Adresse "
-        "ein und teste sie: Dann erscheint \"Frag deinen Bot\" im Kreis. Sonst überspring diesen Schritt.",
-    "All set": "Alles bereit",
-    "Hold the hotkey and speak; let go and the text appears where the cursor is. Move the "
-    "mouse while holding to pick a place of the circle. Everything here can be changed "
-    "later under Settings.":
-        "Halte den Hotkey und sprich; beim Loslassen steht der Text dort, wo der Cursor ist. Bewegst du "
-        "dabei die Maus, wählst du einen Platz im Kreis. Alles hier lässt sich später unter Einstellungen "
-        "ändern.",
 
-    # --- Answer window: follow-ups ------------------------------------------------
-    "Follow-up question: type or dictate, Enter sends": "Folgefrage: tippen oder diktieren, Enter sendet",
-    "Send": "Senden",
-    "Step {n} · {step}": "Schritt {n} · {step}",
-    "Drag to make the window bigger or smaller.": "Ziehen, um das Fenster größer oder kleiner zu machen.",
 
-    "bot": "Bot",
-    "Apply": "Übernehmen",
-    "The server lists models but does not answer a request: {err}":
-        "Der Server listet Modelle, beantwortet aber keine Anfrage: {err}",
 }

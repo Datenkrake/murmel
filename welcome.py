@@ -1,7 +1,7 @@
 """The first start: three short steps instead of the whole settings.
 
     1  How Murmel works    everything on this PC (offline), or the full
-                           set-up (a cloud service, a bot)
+                           set-up (a cloud service)
     2  The key             which key starts a dictation, hold or tap
     3  Try it              a field to dictate into, while the speech model
                            finishes loading
@@ -103,7 +103,7 @@ class WelcomeDialog(QDialog):
         self.r_local = QRadioButton(tr("Everything on this PC (offline, free)"))
         local_note = self._note(tr("Downloads the speech recognition once (~640 MB). Nothing leaves this PC."))
         local_note.setContentsMargins(26, 0, 0, 6)
-        self.r_advanced = QRadioButton(tr("Set it up myself (cloud service, bot)"))
+        self.r_advanced = QRadioButton(tr("Set it up myself (cloud service)"))
         advanced_note = self._note(tr("All settings, step by step."))
         advanced_note.setContentsMargins(26, 0, 0, 0)
         for i, r in enumerate((self.r_local, self.r_advanced)):
@@ -138,8 +138,6 @@ class WelcomeDialog(QDialog):
         (self.r_tap if self.cfg.get("mode") == "toggle" else self.r_hold).setChecked(True)
         v.addWidget(self.r_hold)
         v.addWidget(self.r_tap)
-        v.addWidget(self._note(tr("While holding, move the mouse a little in one direction to choose what "
-                                  "happens to the text: written text, a translation, or a question to your bot.")))
         v.addStretch(1)
         return page
 

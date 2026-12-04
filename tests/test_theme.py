@@ -11,7 +11,6 @@ from PyQt6.QtGui import QColor, QPalette
 
 import core
 import gui
-import pie
 import theme
 from test_gui import app, window  # noqa: F401  (fixtures)
 
@@ -61,16 +60,6 @@ def test_windows_draw_in_the_theme(window, app):
     assert icon.toImage().pixelColor(128, 8) == QColor(theme.INK)        # on the ink square
     if SHOTS:
         icon.save(str(Path(SHOTS) / "icon.png"))
-
-
-def test_pie_menu_marks_the_chosen_field_in_signal_green(app):
-    from PyQt6.QtCore import QPoint
-    menu = pie.PieOverlay()
-    menu.show_at([{"name": "E-Mail"}, {"name": "English"}, {"name": "Formatted"}, {"name": "Short"}], QPoint(300, 300))
-    menu.set_state(0, (0.0, -1.0))
-    app.processEvents()
-    _shot(menu, "pie")
-    menu.close()
 
 
 def test_windows_get_the_dark_title_bar(app):

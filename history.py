@@ -124,11 +124,10 @@ def _write(path, entries):
 
 
 def _private(path):
-    if not core.IS_WINDOWS:          # the profile folder already is private on Windows
-        try:
-            path.chmod(0o600)
-        except OSError:
-            pass
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
 
 
 def _expired(entry, keep_days, now):

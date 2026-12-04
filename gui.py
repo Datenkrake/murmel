@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""Dictate GUI — PyQt6 tray app for voice dictation (Linux, Windows, macOS)."""
-import json
-import math
+"""Murmel GUI — PyQt6 app for voice dictation on Linux (X11)."""
 import os
 import re
 import struct
@@ -9,53 +7,29 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
-from pathlib import Path
-
-# pythonw.exe, which the Windows Start Menu shortcut uses, starts without a
-# console: sys.stdout and sys.stderr are None, and anything that prints fails.
-# The model downloads did ("'NoneType' object has no attribute 'write'" from
-# huggingface_hub's progress bar, issue #20). Send such output nowhere instead.
-for _stream in ("stdout", "stderr"):
-    if getattr(sys, _stream) is None:
-        setattr(sys, _stream, open(os.devnull, "w", encoding="utf-8"))
 
 import numpy as np
-from PyQt6 import sip
-from PyQt6.QtCore import QEvent, QBuffer, QIODevice, QPoint, QRect, Qt, QObject, QTimer, pyqtSignal
-from PyQt6.QtGui import (QAction, QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QIcon,
-                         QImage, QPainter, QPixmap)
+from PyQt6.QtCore import QEvent, QBuffer, QIODevice, Qt, QObject, QTimer, pyqtSignal
+from PyQt6.QtGui import (QAction, QColor, QFont, QFontMetrics, QIcon,
+                         QPainter, QPixmap)
 from PyQt6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
     QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
     QPushButton, QRadioButton, QScrollArea, QSizePolicy, QSpinBox, QSystemTrayIcon, QTableWidget,
-    QTableWidgetItem, QTabWidget, QTextBrowser, QTextEdit, QVBoxLayout, QWidget,
+    QTableWidgetItem, QTabWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 from pynput import keyboard, mouse
 
-import answer
-import bot
 import capslock
-import conversations
 import core
 import history
 import i18n
-import pie
-import polish
 import theme
-import updater
-import wm
 from i18n import tr
 
-# Arrow keys choose a pie-menu mode while the hotkey is held.
-ARROW_KEYS = {keyboard.Key.up: "up", keyboard.Key.down: "down",
-              keyboard.Key.left: "left", keyboard.Key.right: "right"}
-
-# Esc while a recording runs throws the recording away. On Windows the Esc
-# then stops at Dictate's keyboard hook, so the program being dictated into
-# does not also act on it (close a dialog, discard a draft). evdev and the
-# X11/macOS pynput backends only listen: there the program gets it as well.
+# Esc while a recording runs throws the recording away. The listeners only
+# listen: the program being dictated into gets the Esc as well.
 ESC = keyboard.Key.esc
 
 # Keys that make no sense for "paste last" / "copy last" on their own:
@@ -89,9 +63,6 @@ def _show_fraction(bar, fraction):
 
 
 BTN_LEFT = 272     # evdev's code of the left mouse button
-BTN_MIDDLE = 274   # evdev's code of the middle mouse button
-MAX_SOURCES = 5    # windows one question can carry: the ones double-clicked while asking
-STRIP_MARGIN = 40  # px around the strip of windows where the circle stays open
 
 
 def is_left_click(k) -> bool:
@@ -99,30 +70,16 @@ def is_left_click(k) -> bool:
     return k == ("mouse", "left") or getattr(k, "code", None) == BTN_LEFT
 
 
-def is_middle_click(k) -> bool:
-    """The middle mouse button, from pynput or from evdev."""
-    return k == ("mouse", "middle") or getattr(k, "code", None) == BTN_MIDDLE
-
-
-def route_key(k, target_keys, recording, pie_active=False, paste_keys=(), copy_keys=()):
-    """What a key press means to Dictate: "hotkey", "cancel" (Esc during a
-    recording), "tolerated", "arrow" (pie-menu choice), "click" (the left
-    button while the circle is open: another window, nothing cancelled),
-    "add_window" (the middle button while the circle is open: one more
-    window for the question), "paste_last",
-    "copy_last" (only while nothing is recorded) or "other"."""
+def route_key(k, target_keys, recording, paste_keys=(), copy_keys=()):
+    """What a key press means to Murmel: "hotkey", "cancel" (Esc during a
+    recording), "tolerated", "paste_last", "copy_last" (only while nothing
+    is recorded) or "other"."""
     if k in target_keys:
         return "hotkey"
     if k == ESC and recording:
         return "cancel"
     if k in TOLERATED_KEYS:
         return "tolerated"
-    if pie_active and k in ARROW_KEYS:
-        return "arrow"
-    if pie_active and recording and is_left_click(k):
-        return "click"
-    if pie_active and recording and is_middle_click(k):
-        return "add_window"
     if not recording and k in paste_keys:
         return "paste_last"
     if not recording and k in copy_keys:
@@ -130,21 +87,11 @@ def route_key(k, target_keys, recording, pie_active=False, paste_keys=(), copy_k
     return "other"
 
 
-# Windows low-level keyboard hook values (KBDLLHOOKSTRUCT, window messages).
-VK_ESCAPE = 0x1B
-WM_KEYDOWN, WM_SYSKEYDOWN = 0x0100, 0x0104
-LLKHF_INJECTED = 0x10
-
-
 class PynputListener:
-    """Global hotkey listener on pynput: a keyboard hook plus a mouse hook, so
-    the thumb buttons work as hotkeys and any click while the hotkey is held
-    cancels the recording, the same as with evdev. Windows uses low-level
-    hooks here, macOS the event tap, X11 XRecord.
-
-    swallow_esc() -> bool says whether an Esc belongs to Dictate right now
-    (a recording runs). On Windows such an Esc is handed to on_press and
-    kept from every other program; elsewhere it passes through as usual."""
+    """Global hotkey listener on pynput (X11 XRecord), for when /dev/input
+    cannot be read: a keyboard hook plus a mouse hook, so the thumb buttons
+    work as hotkeys and any click while the hotkey is held cancels the
+    recording, the same as with evdev."""
 
     _BUTTONS = {
         getattr(mouse.Button, name): sentinel
@@ -160,20 +107,9 @@ class PynputListener:
         if getattr(mouse.Button, name, None) is not None
     }
 
-    def __init__(self, on_press, on_release, on_move=None, swallow_esc=None):
-        core.pin_mac_keyboard_layout()   # macOS: before pynput's thread asks for it (core.py)
-        self.track_motion = False        # set while the hotkey is held
-        self._on_press, self._on_release = on_press, on_release
-        self._swallow_esc = swallow_esc
-        self._esc_swallowed = False
-        kw = {}
-        # Only the real Windows backend knows the filter (the dummy one of
-        # the tests refuses platform options).
-        if swallow_esc is not None and keyboard.Listener.__module__.endswith("_win32"):
-            kw["win32_event_filter"] = self._win32_filter
-        self._kb = keyboard.Listener(on_press=on_press, on_release=on_release, **kw)
+    def __init__(self, on_press, on_release):
+        self._kb = keyboard.Listener(on_press=on_press, on_release=on_release)
         self._kb.daemon = True
-        self._suppress = getattr(self._kb, "suppress_event", None)
 
         def on_click(x, y, button, pressed):
             key = self._BUTTONS.get(button)
@@ -182,32 +118,8 @@ class PynputListener:
             cb = on_press if pressed else on_release
             cb(key)
 
-        def on_mouse_move(x, y):
-            if self.track_motion and on_move:
-                on_move("abs", x, y)
-
-        self._mouse = mouse.Listener(on_click=on_click, on_move=on_mouse_move)
+        self._mouse = mouse.Listener(on_click=on_click)
         self._mouse.daemon = True
-
-    def _win32_filter(self, msg, data):
-        """Runs in the hook for every key. An Esc that cancels a recording
-        (with its auto-repeats and its release) goes to our callbacks only;
-        self._suppress raises, which makes the hook drop the event."""
-        if data.vkCode != VK_ESCAPE or data.flags & LLKHF_INJECTED:
-            return True
-        if msg in (WM_KEYDOWN, WM_SYSKEYDOWN):
-            if not self._esc_swallowed:
-                if not self._swallow_esc():
-                    return True
-                self._esc_swallowed = True
-                self._on_press(ESC)
-        elif self._esc_swallowed:
-            self._esc_swallowed = False
-            self._on_release(ESC)
-        else:
-            return True
-        self._suppress()
-        return False
 
     def start(self):
         self._kb.start()
@@ -221,160 +133,33 @@ class PynputListener:
                 pass
 
 
-def _make_listener(on_press, on_release, on_move=None, swallow_esc=None):
-    """Linux: prefer evdev (works on Wayland+Xorg), fall back to pynput.
-    Windows/macOS: pynput straight away, there is no /dev/input."""
-    if core.IS_LINUX:
-        try:
-            import evdev_listener
-            l = evdev_listener.Listener(on_press=on_press, on_release=on_release, on_move=on_move)
-            l.start()
-            core.log.info("keyboard listener: evdev")
-            return l
-        except Exception as e:
-            core.log.warning("evdev unavailable (%s); falling back to pynput", e)
-    l = PynputListener(on_press, on_release, on_move, swallow_esc)
+def _make_listener(on_press, on_release):
+    """evdev (works on Wayland and Xorg), else pynput."""
+    try:
+        import evdev_listener
+        l = evdev_listener.Listener(on_press=on_press, on_release=on_release)
+        l.start()
+        core.log.info("keyboard listener: evdev")
+        return l
+    except Exception as e:
+        core.log.warning("evdev unavailable (%s); falling back to pynput", e)
+    l = PynputListener(on_press, on_release)
     l.start()
     core.log.info("keyboard listener: pynput")
     return l
-
-
-def grab_hwnd(hwnd):
-    """Windows: a picture of a window as it is drawn, browsers included.
-    Qt's grabWindow copies the window's device context, which is black for
-    windows drawn by the graphics card (Chrome, Edge, Brave, Electron);
-    PrintWindow with PW_RENDERFULLCONTENT asks the window to render itself.
-    Returns a QImage, or None."""
-    import ctypes
-    from ctypes import wintypes
-    user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
-    H = ctypes.c_void_p
-    user32.GetDC.restype = H
-    user32.GetDC.argtypes = [H]
-    user32.ReleaseDC.argtypes = [H, H]
-    user32.GetWindowRect.argtypes = [H, ctypes.POINTER(wintypes.RECT)]
-    user32.PrintWindow.argtypes = [H, H, wintypes.UINT]
-    gdi32.CreateCompatibleDC.restype = H
-    gdi32.CreateCompatibleDC.argtypes = [H]
-    gdi32.CreateCompatibleBitmap.restype = H
-    gdi32.CreateCompatibleBitmap.argtypes = [H, ctypes.c_int, ctypes.c_int]
-    gdi32.SelectObject.restype = H
-    gdi32.SelectObject.argtypes = [H, H]
-    gdi32.DeleteObject.argtypes = [H]
-    gdi32.DeleteDC.argtypes = [H]
-    gdi32.GetDIBits.argtypes = [H, H, wintypes.UINT, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
-
-    class BITMAPINFOHEADER(ctypes.Structure):
-        _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
-                    ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
-                    ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG),
-                    ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD),
-                    ("biClrImportant", wintypes.DWORD)]
-
-    def failed(step):
-        core.log.debug("window picture: %s failed (error %d)", step, ctypes.GetLastError())
-        return None
-
-    rect = wintypes.RECT()
-    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-        return failed("GetWindowRect")
-    w, h = rect.right - rect.left, rect.bottom - rect.top
-    if w <= 0 or h <= 0 or w * h > 8000 * 8000:
-        return failed(f"size {w}x{h}")
-    screen_dc = user32.GetDC(None)
-    mem_dc = gdi32.CreateCompatibleDC(screen_dc)
-    bmp = gdi32.CreateCompatibleBitmap(screen_dc, w, h)
-    old = gdi32.SelectObject(mem_dc, bmp)
-    try:
-        if not user32.PrintWindow(hwnd, mem_dc, 2):        # PW_RENDERFULLCONTENT
-            return failed("PrintWindow")
-        info = BITMAPINFOHEADER(biSize=ctypes.sizeof(BITMAPINFOHEADER), biWidth=w, biHeight=-h, biPlanes=1,
-                                biBitCount=32, biCompression=0)
-        buf = ctypes.create_string_buffer(w * h * 4)
-        if not gdi32.GetDIBits(mem_dc, bmp, 0, h, buf, ctypes.byref(info), 0):
-            return failed("GetDIBits")
-        return QImage(buf.raw, w, h, w * 4, QImage.Format.Format_RGB32).copy()
-    finally:
-        gdi32.SelectObject(mem_dc, old)
-        gdi32.DeleteObject(bmp)
-        gdi32.DeleteDC(mem_dc)
-        user32.ReleaseDC(None, screen_dc)
-
-
-def jpeg_of(image, max_side=1600, quality=80) -> bytes:
-    """A window picture for the bot: at most max_side pixels on the long
-    side (enough to read text, small enough to send fast), as JPEG.
-    QImage work, so safe off the GUI thread."""
-    if image is None or image.isNull():
-        return b""
-    if max(image.width(), image.height()) > max_side:
-        image = image.scaled(max_side, max_side, Qt.AspectRatioMode.KeepAspectRatio,
-                             Qt.TransformationMode.SmoothTransformation)
-    buf = QBuffer()
-    buf.open(QIODevice.OpenModeFlag.WriteOnly)
-    image.convertToFormat(QImage.Format.Format_RGB888).save(buf, "JPEG", quality)
-    return bytes(buf.data())
 
 
 class Bridge(QObject):
     hotkey_press = pyqtSignal(bool)         # True: Caps Lock, which always toggles
     hotkey_release = pyqtSignal(bool)
     other_press = pyqtSignal()
-    click = pyqtSignal()                     # the left button while the circle is open
-    add_window = pyqtSignal()                # the middle button while the circle is open
-    transcribed = pyqtSignal(str, str, str)   # final text, raw transcript, mode name
-    polishing = pyqtSignal()
-    mode_changed = pyqtSignal(object)         # pie segment index or None
+    transcribed = pyqtSignal(str)
     error = pyqtSignal(str)
     notify = pyqtSignal(str, str, int)   # msg, urgency, timeout_ms
     cancel = pyqtSignal()                   # Esc during a recording
     paste_last = pyqtSignal()
     copy_last = pyqtSignal()
     history_changed = pyqtSignal()
-    ask_bot = pyqtSignal(str, str, bool, str, str)   # question, thinking level ("" = setting), picture, "bot" / "claude", Claude's model ("" = setting)
-    update_checked = pyqtSignal(object, str, bool)   # updater.Update or None, error, asked by the user
-    update_done = pyqtSignal(object, str)   # restart command (list) or None, error
-
-
-class ForeignFocus:
-    """Windows: remembers the last foreground window of another program (not
-    Dictate, not the taskbar), so "paste last" from the tray menu or the
-    history window can give it the focus back before pasting. Elsewhere it
-    does nothing: hiding Dictate's window hands the focus back by itself."""
-
-    SHELL_CLASSES = {"Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow",
-                     "TopLevelWindowForOverflowXamlIsland"}
-
-    def __init__(self, parent):
-        self.hwnd = None
-        if core.IS_WINDOWS:
-            self._timer = QTimer(parent)
-            self._timer.setInterval(400)
-            self._timer.timeout.connect(self._poll)
-            self._timer.start()
-
-    def _poll(self):
-        import ctypes
-        from ctypes import wintypes
-        u = ctypes.windll.user32
-        h = u.GetForegroundWindow()
-        if not h or h == self.hwnd:
-            return
-        pid = wintypes.DWORD()
-        u.GetWindowThreadProcessId(h, ctypes.byref(pid))
-        if pid.value == os.getpid():
-            return
-        cls = ctypes.create_unicode_buffer(64)
-        u.GetClassNameW(h, cls, 64)
-        if cls.value not in self.SHELL_CLASSES:
-            self.hwnd = h
-
-    def restore(self):
-        if core.IS_WINDOWS and self.hwnd:
-            import ctypes
-            u = ctypes.windll.user32
-            if u.IsWindow(self.hwnd):
-                u.SetForegroundWindow(self.hwnd)
 
 
 class SettingsDialog(QDialog):
@@ -382,29 +167,17 @@ class SettingsDialog(QDialog):
     _dl_status = pyqtSignal(str)
     _dl_fraction = pyqtSignal(object)   # 0..1, or None while the total is unknown
     _dl_done = pyqtSignal(bool, str)
-    _pl_status = pyqtSignal(str)
-    _pl_fraction = pyqtSignal(object)
-    _pl_done = pyqtSignal(bool, str)
-    # A model source works (test passed, download finished): its settings and
-    # the written-text switch, saved at once without waiting for Save.
-    polish_source_ready = pyqtSignal(dict)
-    bot_ready = pyqtSignal(dict)        # bot settings that passed the connection test
 
-    POLISH_SOURCE_KEYS = ("polish_enabled", "polish_backend", "polish_external_url",
-                          "polish_external_model", "polish_external_key",
-                          "polish_model", "polish_device")
-
-    TAB_GENERAL, TAB_CIRCLE, TAB_POLISH, TAB_BOT, TAB_ADVANCED = range(5)
+    TAB_GENERAL, TAB_ADVANCED = range(2)
 
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Murmel — Settings"))
         self.setMinimumWidth(640)
         self.cfg = dict(cfg)
-        self._pl_user_toggled = False   # the user clicked the written-text switch in this dialog
 
-        # Five pages: what everybody sets once (General), the circle, written
-        # text, the bot, and the knobs only some people need (Advanced).
+        # Two pages: what everybody sets once (General) and the knobs only
+        # some people need (Advanced).
         self.form = QFormLayout()        # General
         self.adv_form = QFormLayout()    # Advanced
         for f in (self.form, self.adv_form):
@@ -423,9 +196,6 @@ class SettingsDialog(QDialog):
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._scroll(self._build_general_page()), tr("General"))
-        self.tabs.addTab(self._scroll(self._build_circle_page()), tr("Circle"))
-        self.tabs.addTab(self._scroll(self._build_polish_page()), tr("Written text"))
-        self.tabs.addTab(self._scroll(self._build_bot_page()), tr("Bot"))
         self.tabs.addTab(self._scroll(self._build_advanced_page()), tr("Advanced"))
 
         # A button on a page is as wide as its words, not as the page (theme: pills).
@@ -435,8 +205,6 @@ class SettingsDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(self.tabs)
         layout.addWidget(buttons)
-        self._layout = layout
-        self.guided_steps = []
         screen = self.screen().availableGeometry() if self.screen() else None
         self.resize(700, min(780, screen.height() - 60) if screen else 780)
 
@@ -444,81 +212,9 @@ class SettingsDialog(QDialog):
         self._dl_status.connect(self.local_status_label.setText)
         self._dl_fraction.connect(lambda f: _show_fraction(self.local_progress, f))
         self._dl_done.connect(self._on_download_done)
-        self._pl_status.connect(self.pl_status_label.setText)
-        self._pl_fraction.connect(lambda f: _show_fraction(self.pl_progress, f))
-        self._pl_done.connect(self._on_polish_download_done)
         self.refresh_model_box(self.cfg.get("model", core.DEFAULT_MODEL))
         self.on_provider_changed()
         self._update_extra_key_rows()
-        self._refresh_polish_status()
-
-    # ------------------------------------------------------------------ guided set-up
-    STEP_TEXTS = {
-        TAB_GENERAL: ("Your key and speech recognition",
-                      "Pick the key you hold while you speak. \"Local\" understands German offline on this "
-                      "computer: download the model once (about 640 MB) and nothing leaves the machine."),
-        TAB_POLISH: ("Written text (optional)",
-                     "A language model turns the dictation into tidy text or an email. If one already runs "
-                     "here (Ollama, LM Studio, llama-server …), choose \"A server that is already running\", "
-                     "enter its address and test it. Otherwise skip this step; you can add it later."),
-        TAB_BOT: ("Your bot (optional)",
-                  "If you run your own assistant (Hermes, Open WebUI, Ollama …), enter its address and "
-                  "test it: \"Ask your bot\" then appears in the circle. Otherwise skip this step."),
-        TAB_CIRCLE: ("All set",
-                     "Hold the hotkey and speak; let go and the text appears where the cursor is. Move the "
-                     "mouse while holding to pick a place of the circle. Everything here can be changed "
-                     "later under Settings."),
-    }
-
-    def start_guided(self):
-        """First start: the pages one after the other, with Back and Next,
-        instead of tabs. Tests and downloads save as they do in Settings;
-        Finish saves the rest."""
-        self.guided_steps = [self.TAB_GENERAL, self.TAB_POLISH, self.TAB_BOT, self.TAB_CIRCLE]
-        self.setWindowTitle(tr("Murmel — Set up"))
-        self.tabs.tabBar().hide()
-        self.circle_intro.hide()        # the step says it already
-        self.step_title = QLabel()
-        self.step_title.setStyleSheet(theme.heading_css(theme.TYPE["title"]))
-        self.step_intro = self._note("", muted=False)
-        self._layout.insertWidget(0, self.step_title)
-        self._layout.insertWidget(1, self.step_intro)
-        self.buttons.button(QDialogButtonBox.StandardButton.Save).hide()
-        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Later"))
-        self.back_btn = self.buttons.addButton(tr("Back"), QDialogButtonBox.ButtonRole.ActionRole)
-        self.next_btn = self.buttons.addButton(tr("Next"), QDialogButtonBox.ButtonRole.ActionRole)
-        self.next_btn.setDefault(True)
-        self.back_btn.clicked.connect(lambda: self._go(self._step - 1))
-        self.next_btn.clicked.connect(self._next)
-        self._go(0)
-
-    def _go(self, step):
-        self._step = max(0, min(step, len(self.guided_steps) - 1))
-        tab = self.guided_steps[self._step]
-        self.tabs.setCurrentIndex(tab)
-        title, intro = self.STEP_TEXTS[tab]
-        self.step_title.setText(tr("Step {n} of {total} · {title}", n=self._step + 1,
-                                   total=len(self.guided_steps), title=tr(title)))
-        self.step_intro.setText(tr(intro))
-        self.back_btn.setEnabled(self._step > 0)
-        last = self._step == len(self.guided_steps) - 1
-        optional = tab in (self.TAB_POLISH, self.TAB_BOT)
-        self.next_btn.setText(tr("Finish") if last else tr("Next"))
-        if optional and not last:
-            empty = (tab == self.TAB_BOT and not self.bot_url.text().strip()) or (
-                tab == self.TAB_POLISH and not self.pl_enabled.isChecked())
-            if empty:
-                self.next_btn.setText(tr("Skip"))
-
-    def _next(self):
-        if self._step == len(self.guided_steps) - 1:
-            self.accept()
-        else:
-            if self.guided_steps[self._step + 1] == self.TAB_CIRCLE:
-                # The circle as it will be, with the bot entered one step before.
-                self.pl_ring.cfg = {**self.pl_ring.cfg, **self._bot_cfg()}
-                self.pl_ring.set_modes(self._modes_from_text(self.pl_modes_edit.toPlainText()))
-            self._go(self._step + 1)
 
     # ------------------------------------------------------------------ layout helpers
     @staticmethod
@@ -746,42 +442,6 @@ class SettingsDialog(QDialog):
         self.adv_stt_none = self._note(tr("Nothing to set for this provider."))
         f.addRow(self.adv_stt_none)
 
-        self._section(f, tr("Written text"))
-        self.pl_timeout_box = QDoubleSpinBox()
-        self.pl_timeout_box.setRange(1.0, 60.0)
-        self.pl_timeout_box.setSingleStep(1.0)
-        self.pl_timeout_box.setDecimals(0)
-        self.pl_timeout_box.setSuffix(" s")
-        self.pl_timeout_box.setValue(float(cfg.get("polish_timeout", polish.DEFAULT_TIMEOUT)))
-        self.pl_timeout_box.setToolTip(tr("If the model takes longer than this, the raw transcript is typed."))
-        f.addRow(tr("Give up after:"), self.pl_timeout_box)
-
-        self.pl_threads_box = QSpinBox()
-        self.pl_threads_box.setRange(1, cpu_max)
-        self.pl_threads_box.setValue(int(cfg.get("polish_threads", polish.DEFAULT_THREADS)))
-        self.pl_threads_box.setToolTip(tr("CPU threads for llama-server. Only matters when running on the CPU."))
-        f.addRow(tr("CPU threads:"), self.pl_threads_box)
-
-        self.pl_profiles_edit = QPlainTextEdit(self._profiles_to_text(cfg))
-        self.pl_profiles_edit.setFixedHeight(110)
-        self.pl_profiles_edit.setToolTip(tr(
-            "The word on the left is looked for in the title and program name of the\n"
-            "window that will receive the text (case does not matter). The first\n"
-            "match wins. On GNOME Wayland the window title is not available, so\n"
-            "the default line is used there."
-        ))
-        f.addRow(self._note(tr("Per window — one line each, \"word in window title = instructions\"; "
-                               "\"* = ...\" is the default:"), muted=False))
-        f.addRow(self.pl_profiles_edit)
-
-        self._section(f, tr("Updates"))
-        self.update_feed_edit = QLineEdit(cfg.get("update_feed") or "")
-        self.update_feed_edit.setPlaceholderText(tr("brepper.com (leave empty)"))
-        self.update_feed_edit.setToolTip(tr(
-            "Where Dictate looks for updates. Leave empty for the releases on brepper.com.\n"
-            "Developers can enter a local folder with test builds (file:///...)."))
-        f.addRow(tr("Update source:"), self.update_feed_edit)
-
     def _build_advanced_page(self):
         page = QWidget()
         v = QVBoxLayout(page)
@@ -801,7 +461,7 @@ class SettingsDialog(QDialog):
         def link(url, text):
             return f'<a href="{url}" style="color: {theme.SIGNAL}; text-decoration: none;">{text}</a>'
         label = QLabel(
-            f"{core.APP_NAME} {updater.current_version()} · Based on Brepper by Dirk Winiecki ("
+            f"{core.APP_NAME} · Based on Brepper by Dirk Winiecki ("
             + link("https://brepper.com", "https://brepper.com") + ")<br>"
             + tr("Free software under the GNU AGPL 3.0, without any warranty.") + " "
             + link(repo, tr("Source code")) + " · " + link(f"{repo}/blob/main/LICENSE", tr("License")) + " · "
@@ -840,539 +500,8 @@ class SettingsDialog(QDialog):
         return box
 
     # ------------------------------------------------------------------ Bot
-    def _build_bot_page(self):
-        page = QWidget()
-        v = QVBoxLayout(page)
-        intro = self._note(tr(
-            "Optional: \"Ask your bot\" in the circle sends a spoken question, together with the "
-            "program and window title you were in and any marked text, to your own assistant "
-            "and shows the answer at the pointer. Any service with an OpenAI-compatible chat API "
-            "works: Hermes, Open WebUI, LiteLLM, LM Studio, Ollama, n8n. Without a URL there is "
-            "no bot and nothing is sent."))
-        v.addWidget(intro)
-        f = QFormLayout()
-        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self._section(f, tr("Connection"))
-        self.bot_url = QLineEdit(self.cfg.get("bot_url") or "")
-        self.bot_url.setPlaceholderText("http://127.0.0.1:8642/v1")
-        self.bot_url.setToolTip(tr(
-            "Base URL of the chat API, usually ending in /v1.\n"
-            "Hermes: http://127.0.0.1:8642/v1   Ollama: http://127.0.0.1:11434/v1\n"
-            "Your question and the window context go to this address."))
-        f.addRow(tr("Bot URL:"), self.bot_url)
-        self.bot_model = QLineEdit(self.cfg.get("bot_model") or "")
-        self.bot_model.setPlaceholderText(tr("leave empty if the service has only one"))
-        f.addRow(tr("Model name:"), self.bot_model)
-        self.bot_key = QLineEdit(self.cfg.get("bot_key") or "")
-        self.bot_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.bot_key.setPlaceholderText(tr("optional"))
-        f.addRow(tr("API key:"), self.bot_key)
-        self.bot_test_btn = QPushButton(tr("Test connection"))
-        self.bot_test_btn.clicked.connect(self.on_test_bot)
-        f.addRow("", self.bot_test_btn)
-        self._section(f, tr("What the bot gets"))
-        self.bot_context = QCheckBox(tr("Send the window with the question (program, title, browser address, marked text)"))
-        self.bot_context.setChecked(bool(self.cfg.get("bot_send_context", True)))
-        f.addRow(self.bot_context)
-        self.bot_screenshot = QCheckBox(tr("Also send a picture of the window (the bot needs a model that reads images)"))
-        self.bot_screenshot.setToolTip(tr(
-            "Taken when the hotkey goes down, sent only with \"Ask your bot\".\n"
-            "Whatever the window shows goes to the bot address above.\n"
-            "Hermes: set model.supports_vision: true, otherwise every picture is\n"
-            "first described in text, which takes many seconds (see README)."))
-        self.bot_screenshot.setChecked(bool(self.cfg.get("bot_send_screenshot", False)))
-        f.addRow(self.bot_screenshot)
-        self.bot_reasoning = QComboBox()
-        for level, label in (("", tr("as the service is set up")), ("none", tr("off — fastest")),
-                             ("low", tr("short")), ("medium", tr("normal")), ("high", tr("thorough"))):
-            self.bot_reasoning.addItem(label, level)
-        self.bot_reasoning.setCurrentIndex(max(self.bot_reasoning.findData(self.cfg.get("bot_reasoning", "none")), 0))
-        self.bot_reasoning.setToolTip(tr(
-            "How long the bot thinks before it answers, unless you pick it in the circle:\n"
-            "move past \"Ask your bot\" into the outer arc. Off answers fastest."))
-        f.addRow(tr("Thinking:"), self.bot_reasoning)
-        import claude_code
-        self._section(f, tr("Claude Code on this computer"))
-        self.claude_enabled = QCheckBox(tr("\"Ask Claude\" in the circle: your own Claude Code, with your Claude login"))
-        self.claude_enabled.setChecked(bool(self.cfg.get("claude_code_enabled")))
-        self.claude_enabled.setEnabled(bool(claude_code.program()) or self.claude_enabled.isChecked())
-        self.claude_enabled.setToolTip(tr(
-            "A second bot next to the one above, for when you want it: Murmel starts the program\n"
-            "claude on this computer for each question, with your own login (Pro, Max). It gets\n"
-            "the same window context, web search, and the tools in {file}.\n"
-            "Place it in the circle under Circle.", file=str(claude_code.MCP_FILE)))
-        f.addRow(self.claude_enabled)
-        self.claude_own = QCheckBox(tr("Use my own Claude setup: my connectors (e.g. Gmail), skills and settings"))
-        self.claude_own.setChecked(claude_code.own_setup(self.cfg))
-        self.claude_own.setToolTip(tr(
-            "Claude then brings what you set up for it: the connectors you added at claude.ai\n"
-            "(Gmail, Calendar, Drive …), your own MCP servers and skills. So \"answer this email\"\n"
-            "can draft the answer. It answers a little slower, as it has more to read.\n"
-            "Each tool asks once in the answer window (Allow once / Always allow). It still\n"
-            "cannot change files or run programs on this computer."))
-        f.addRow(self.claude_own)
-        self.claude_effort = self._thinking_box(
-            (("", tr("as set up in Claude Code")), ("low", tr("short")), ("medium", tr("normal")),
-             ("high", tr("thorough")), ("max", tr("maximum"))),
-            self.cfg.get("claude_code_effort", ""),
-            tr("How long Claude thinks before it answers, unless you pick it in the circle."))
-        f.addRow(tr("Thinking:"), self.claude_effort)
-        self._claude_forget = False
-        allowed = claude_code.allowed_always(self.cfg)
-        if allowed:
-            self.claude_forget_btn = QPushButton(tr("Forget the tools allowed for good ({n})", n=len(allowed)))
-            self.claude_forget_btn.setToolTip("\n".join(claude_code.tool_label(n) for n in allowed))
-            self.claude_forget_btn.clicked.connect(self._forget_claude_tools)
-            f.addRow(self.claude_forget_btn)
-        if not claude_code.program():
-            f.addRow(self._note(tr("Claude Code is not installed on this computer. Install it from "
-                                   "claude.com/claude-code, sign in once by typing claude in a terminal, "
-                                   "then open these settings again.")))
-        import pi_agent
-        self._section(f, tr("Pi on this computer"))
-        self.pi_enabled = QCheckBox(tr("\"Ask Pi\" in the circle: your own Pi (pi.dev), with the model you set up for it"))
-        self.pi_enabled.setChecked(bool(self.cfg.get("pi_enabled")))
-        self.pi_enabled.setEnabled(bool(pi_agent.program()) or self.pi_enabled.isChecked())
-        self.pi_enabled.setToolTip(tr(
-            "Murmel starts the program pi on this computer for each question, with the model\n"
-            "you set up in Pi (a subscription, an API key or a model on this computer). It gets\n"
-            "the same window context. Place it in the circle under Circle."))
-        f.addRow(self.pi_enabled)
-        self.pi_own = QCheckBox(tr("Use my own Pi setup: my extensions, skills and MCP servers"))
-        self.pi_own.setChecked(pi_agent.own_setup(self.cfg))
-        self.pi_own.setToolTip(tr(
-            "Pi then brings what you set up for it, so it can reach your mail or calendar.\n"
-            "Pi does not ask before it uses a tool. It still cannot change files or run\n"
-            "programs on this computer."))
-        f.addRow(self.pi_own)
-        self.pi_model = QLineEdit(self.cfg.get("pi_model") or "")
-        self.pi_model.setPlaceholderText(tr("empty = Pi's default model"))
-        self.pi_model.setToolTip(tr("A model as Pi names it, e.g. anthropic/claude-sonnet-5-5 or local/qwen3.8-27b "
-                                    "(pi --list-models)."))
-        f.addRow(tr("Pi model:"), self.pi_model)
-        self.pi_thinking = self._thinking_box(
-            (("", tr("as set up in Pi")), ("none", tr("off — fastest")), ("low", tr("short")),
-             ("medium", tr("normal")), ("high", tr("thorough"))),
-            self.cfg.get("pi_thinking", ""),
-            tr("How long Pi thinks before it answers, unless you pick it in the circle."))
-        f.addRow(tr("Thinking:"), self.pi_thinking)
-        if not pi_agent.program():
-            f.addRow(self._note(tr("Pi is not installed on this computer. Install it from pi.dev, set up a model "
-                                   "once by typing pi in a terminal, then open these settings again.")))
-        for w in (self.bot_context, self.bot_screenshot, self.claude_enabled, self.claude_own, self.pi_enabled,
-                  self.pi_own):
-            w.setMinimumWidth(0)
-            w.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        v.addLayout(f)
-        v.addStretch()
-        return page
-
-    @staticmethod
-    def _thinking_box(choices, current, tip):
-        box = QComboBox()
-        for level, label in choices:
-            box.addItem(label, level)
-        box.setCurrentIndex(max(box.findData(current), 0))
-        box.setToolTip(tip)
-        return box
-
-    def _bot_cfg(self):
-        return {"bot_url": self.bot_url.text().strip(), "bot_key": self.bot_key.text().strip(),
-                "bot_model": self.bot_model.text().strip(), "bot_send_context": self.bot_context.isChecked(),
-                "bot_send_screenshot": self.bot_screenshot.isChecked(),
-                "bot_reasoning": self.bot_reasoning.currentData(),
-                "claude_code_enabled": self.claude_enabled.isChecked(),
-                "claude_code_own_setup": self.claude_own.isChecked(),
-                "pi_enabled": self.pi_enabled.isChecked(), "pi_own_setup": self.pi_own.isChecked(),
-                "pi_model": self.pi_model.text().strip(),
-                "claude_code_effort": self.claude_effort.currentData(),
-                "pi_thinking": self.pi_thinking.currentData(),
-                **({"claude_code_allowed_tools": []} if self._claude_forget else {})}
-
-    def _forget_claude_tools(self):
-        self._claude_forget = True
-        self.claude_forget_btn.setEnabled(False)
-        self.claude_forget_btn.setText(tr("Forgotten when you save"))
-
-    def on_test_bot(self):
-        self.bot_test_btn.setEnabled(False)
-        self.bot_test_btn.setText(tr("Testing..."))
-        QApplication.processEvents()
-        c = self._bot_cfg()
-        ok, msg = bot.test_connection(c["bot_url"], c["bot_key"], c["bot_model"])
-        self.bot_test_btn.setEnabled(True)
-        self.bot_test_btn.setText(tr("Test connection"))
-        if ok:
-            # Like the written-text source: a working bot is saved at once.
-            self.bot_ready.emit(c)
-            msg += "\n\n" + tr("Saved.")
-        (QMessageBox.information if ok else QMessageBox.warning)(self, core.APP_NAME, msg)
-
     # ------------------------------------------------------------------ Circle
-    def _build_circle_page(self):
-        page = QWidget()
-        v = QVBoxLayout(page)
-        self.circle_intro = self._note(tr(
-            "Hold the hotkey and move the mouse towards a place of the circle (or tap an arrow key); "
-            "let go to write there. Without a move the dictation is typed as spoken."))
-        v.addWidget(self.circle_intro)
-        self.circle_off_note = self._note(tr(
-            "The modes need a language model: set one up under \"Written text\". Until then "
-            "the circle shows only \"Ask your bot\", if a bot is set up."), muted=False)
-        self.circle_off_note.setStyleSheet(f"color: {theme.WARN};")
-        v.addWidget(self.circle_off_note)
-        self.pl_ring = pie.RingEditor(self.cfg)
-        v.addWidget(self.pl_ring)
-        row = QHBoxLayout()
-        row.addWidget(self._note(tr("Drag an entry onto a place of the circle. Drag it off the circle to empty the place.")), 1)
-        ring_reset = QPushButton(tr("Reset the circle"))
-        ring_reset.clicked.connect(self.pl_ring.reset)
-        row.addWidget(ring_reset, 0, Qt.AlignmentFlag.AlignTop)
-        v.addLayout(row)
-
-        f = QFormLayout()
-        self._section(f, tr("Modes"))
-        f.addRow(self._note(tr("One per line, \"Name = instructions for the model\". New modes appear "
-                               "above as entries for the circle; empty = no modes.")))
-        v.addLayout(f)
-        self.pl_modes_edit = QPlainTextEdit(self._modes_to_text(self.cfg))
-        self.pl_modes_edit.setFixedHeight(150)
-        self.pl_modes_edit.setToolTip(tr(
-            "The first mode sits at 12 o'clock, the rest follow clockwise. No\n"
-            "movement = as spoken, on one line. Only the direction counts, the pointer\n"
-            "may leave the circle. Arrow keys pick the nearest segment; with a\n"
-            "modifier as hotkey prefer the mouse, since Ctrl+Arrow also reaches\n"
-            "the program you are typing into."
-        ))
-        v.addWidget(self.pl_modes_edit)
-        self.pl_modes_edit.textChanged.connect(
-            lambda: self.pl_ring.set_modes(self._modes_from_text(self.pl_modes_edit.toPlainText())))
-        v.addStretch()
-        return page
-
     # ------------------------------------------------------------------ Written text
-    def _build_polish_page(self):
-        page = QWidget()
-        v = QVBoxLayout(page)
-        f = QFormLayout()
-        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        cfg = self.cfg
-
-        self.pl_enabled = QCheckBox(tr("Written text through the modes of the circle"))
-        self.pl_enabled.setChecked(bool(cfg.get("polish_enabled", False)))
-        self.pl_enabled.toggled.connect(self.on_polish_toggled)
-        self.pl_enabled.toggled.connect(lambda on: self.circle_off_note.setVisible(not on))
-        self.pl_enabled.setToolTip(tr(
-            "Optional. A local Gemma 4 model (llama.cpp) removes filler words and\n"
-            "false starts, fixes punctuation and spelling, and keeps your wording.\n"
-            "If the model is slow or missing, the raw transcript is typed instead."
-        ))
-        f.addRow(self.pl_enabled)
-        f.addRow(self._note(tr("A language model turns the dictation into tidy text, an email or a short "
-                               "message, depending on where you move in the circle. Without a mode the "
-                               "dictation is typed as spoken.")))
-        self.pl_form = f
-
-        self._section(f, tr("Language model"))
-        self.pl_backend_box = QComboBox()
-        self.pl_backend_box.addItem(tr("Built-in — Dictate downloads llama.cpp and a Gemma 4 model"), "builtin")
-        self.pl_backend_box.addItem(tr("A server that is already running (Ollama, LM Studio, llama-server, vLLM …)"), "external")
-        i = self.pl_backend_box.findData(cfg.get("polish_backend", "builtin"))
-        self.pl_backend_box.setCurrentIndex(max(i, 0))
-        self.pl_backend_box.currentIndexChanged.connect(self._refresh_polish_status)
-        self.pl_backend_box.setMinimumContentsLength(20)
-        self.pl_backend_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        f.addRow(tr("Model source:"), self.pl_backend_box)
-
-        self.pl_ext_url = QLineEdit(cfg.get("polish_external_url") or core.DEFAULT_CONFIG["polish_external_url"])
-        self.pl_ext_url.setPlaceholderText("http://127.0.0.1:11434/v1")
-        self.pl_ext_url.setToolTip(tr(
-            "Base URL of an OpenAI-compatible server, usually ending in /v1.\n"
-            "Ollama: http://127.0.0.1:11434/v1   LM Studio: http://127.0.0.1:1234/v1\n"
-            "llama-server: http://127.0.0.1:8080/v1   vLLM: http://host:8000/v1\n"
-            "Text leaves this machine only if the URL points to another one."
-        ))
-        f.addRow(tr("Server URL:"), self.pl_ext_url)
-        self.pl_ext_model = QLineEdit(cfg.get("polish_external_model") or "")
-        self.pl_ext_model.setPlaceholderText(tr("e.g. gemma4:e2b — leave empty if the server serves one model"))
-        f.addRow(tr("Model name:"), self.pl_ext_model)
-        self.pl_ext_key = QLineEdit(cfg.get("polish_external_key") or "")
-        self.pl_ext_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.pl_ext_key.setPlaceholderText(tr("optional"))
-        f.addRow(tr("API key:"), self.pl_ext_key)
-        self.pl_ext_test_btn = QPushButton(tr("Test connection"))
-        self.pl_ext_test_btn.clicked.connect(self.on_test_external)
-        f.addRow("", self.pl_ext_test_btn)
-
-        self.pl_model_box = QComboBox()
-        for mid, m in polish.MODELS.items():
-            self.pl_model_box.addItem(tr(m["label"]), mid)
-        i = self.pl_model_box.findData(cfg.get("polish_model", polish.DEFAULT_MODEL))
-        self.pl_model_box.setCurrentIndex(max(i, 0))
-        self.pl_model_box.currentIndexChanged.connect(self._refresh_polish_status)
-        f.addRow(tr("Model:"), self.pl_model_box)
-
-        self.pl_device_box = QComboBox()
-        for did, label in polish.devices():
-            self.pl_device_box.addItem(tr(label), did)
-        i = self.pl_device_box.findData(cfg.get("polish_device", "auto"))
-        self.pl_device_box.setCurrentIndex(max(i, 0))
-        self.pl_device_box.currentIndexChanged.connect(self._refresh_polish_status)
-        self.pl_device_box.setToolTip(tr(
-            "Where llama.cpp runs the model.\n"
-            "GPU: much faster, usually well under a second per dictation; the model\n"
-            "    stays in VRAM (about 2.5 GB for E2B) while Dictate runs.\n"
-            "CPU: works on any machine, but slower — expect a second or more per\n"
-            "    dictation and several seconds for a long one, depending on the CPU.\n"
-            "    Raise \"Give up after\" accordingly.\n"
-            "Auto picks the NVIDIA build when an NVIDIA driver is present, else CPU.\n"
-            "Changing this downloads the matching llama.cpp build (CUDA ~1.3 GB,\n"
-            "Vulkan ~150 MB, CPU ~30 MB) and restarts the model."
-        ))
-        f.addRow(tr("Run on:"), self.pl_device_box)
-
-        self.pl_status_label = QLabel()
-        self.pl_status_label.setWordWrap(True)
-        f.addRow(tr("Runtime + model:"), self.pl_status_label)
-        self.pl_download_btn = QPushButton(tr("Download"))
-        self.pl_download_btn.clicked.connect(self.on_download_polish)
-        f.addRow("", self.pl_download_btn)
-        self.pl_progress = QProgressBar()
-        self.pl_progress.setRange(0, PROGRESS_STEPS)
-        f.addRow("", self.pl_progress)
-        self._downloading_polish = False
-
-        self._section(f, tr("Your style"))
-        f.addRow(self._note(tr("How you write — paste a few of your own texts (optional):"), muted=False))
-        self.pl_style_edit = QPlainTextEdit(cfg.get("polish_style", "") or "")
-        self.pl_style_edit.setPlaceholderText(tr("Your own messages, posts or mails. The model matches this voice."))
-        self.pl_style_edit.setFixedHeight(110)
-        f.addRow(self.pl_style_edit)
-
-        f.addRow(self._note(tr("Email signature (optional) — added word for word below the email. "
-                               "Leave empty if your mail program adds one:"), muted=False))
-        self.pl_signature_edit = QPlainTextEdit(cfg.get("polish_signature", "") or "")
-        self.pl_signature_edit.setPlaceholderText(tr("Best regards\nYour name"))
-        self.pl_signature_edit.setToolTip(tr(
-            "Added to every mode with {signature} in its instructions, like the Email mode."
-        ))
-        self.pl_signature_edit.setFixedHeight(70)
-        f.addRow(self.pl_signature_edit)
-        v.addLayout(f)
-        v.addStretch()
-        return page
-
-    @staticmethod
-    def _modes_from_text(text):
-        """Modes as typed. The examples are shown in the interface language
-        but kept in the wording the model was tested with."""
-        back = {tr(m["instructions"]): m["instructions"] for m in pie.DEFAULT_MODES}
-        modes = []
-        for line in text.splitlines():
-            if "=" in line:
-                name, instr = line.split("=", 1)
-                if name.strip():
-                    instr = instr.strip()
-                    modes.append({"name": name.strip(), "instructions": back.get(instr, instr)})
-        return modes
-
-    @staticmethod
-    def _modes_to_text(cfg):
-        defaults = {m["instructions"] for m in pie.DEFAULT_MODES}
-        return "\n".join(f"{m.get('name', '')} = "
-                         f"{tr(m['instructions']) if m.get('instructions') in defaults else m.get('instructions', '')}"
-                         for m in pie.modes_for(cfg))
-
-    @staticmethod
-    def _profiles_to_text(cfg):
-        profiles = cfg.get("polish_profiles")
-        if profiles is None:
-            profiles = polish.DEFAULT_PROFILES
-        lines = [f"{p.get('match', '')} = {p.get('instructions', '')}" for p in profiles]
-        lines.append("* = " + (cfg.get("polish_default_instructions") or polish.DEFAULT_INSTRUCTIONS))
-        return "\n".join(lines)
-
-    def _polish_cfg(self):
-        """The polishing part of the config as currently shown in the dialog."""
-        profiles, default = [], ""
-        for line in self.pl_profiles_edit.toPlainText().splitlines():
-            if "=" not in line:
-                continue
-            m, instr = line.split("=", 1)
-            m, instr = m.strip(), instr.strip()
-            if m == "*":
-                default = instr
-            elif m:
-                profiles.append({"match": m, "instructions": instr})
-        modes = self._modes_from_text(self.pl_modes_edit.toPlainText())
-        if self.cfg.get("polish_modes") is None and modes == pie.modes_for({}):
-            modes = None        # still the examples: keep following them
-        return {
-            "ui_language":     self.lang_box.currentData(),
-            "polish_modes":    modes,
-            "pie_slots":       self.pl_ring.slot_ids(),
-            "polish_enabled":  self.pl_enabled.isChecked(),
-            "polish_backend":  self.pl_backend_box.currentData(),
-            "polish_external_url":   self.pl_ext_url.text().strip(),
-            "polish_external_model": self.pl_ext_model.text().strip(),
-            "polish_external_key":   self.pl_ext_key.text().strip(),
-            "polish_model":    self.pl_model_box.currentData(),
-            "polish_device":   self.pl_device_box.currentData(),
-            "polish_threads":  int(self.pl_threads_box.value()),
-            "polish_timeout":  float(self.pl_timeout_box.value()),
-            "polish_style":    self.pl_style_edit.toPlainText().strip(),
-            "polish_signature": self.pl_signature_edit.toPlainText().strip(),
-            "polish_default_instructions": default,
-            "polish_profiles": profiles,
-        }
-
-    def on_test_external(self):
-        self.pl_ext_test_btn.setEnabled(False)
-        self.pl_ext_test_btn.setText(tr("Testing..."))
-        QApplication.processEvents()
-        ok, msg = polish.test_external(self.pl_ext_url.text(), self.pl_ext_key.text(), self.pl_ext_model.text())
-        self.pl_ext_test_btn.setEnabled(True)
-        self.pl_ext_test_btn.setText(tr("Test connection"))
-        if ok:
-            if self._switch_polish_on():
-                msg += "\n\n" + tr("Written text is now switched on and saved. Hold the hotkey to see the circle.")
-            self._save_polish_source()
-        (QMessageBox.information if ok else QMessageBox.warning)(self, core.APP_NAME, msg)
-
-    def _save_polish_source(self):
-        pc = self._polish_cfg()
-        self.polish_source_ready.emit({k: pc[k] for k in self.POLISH_SOURCE_KEYS})
-
-    def _switch_polish_on(self):
-        """A model source was just set up (server answered, download finished):
-        switch written text on, unless the user turned it off in this dialog.
-        Returns True when it changed the switch."""
-        if self.pl_enabled.isChecked() or self._pl_user_toggled:
-            return False
-        self.pl_enabled.blockSignals(True)
-        self.pl_enabled.setChecked(True)
-        self.pl_enabled.blockSignals(False)
-        self.circle_off_note.setVisible(False)
-        return True
-
-    def _refresh_polish_status(self):
-        ext = self.pl_backend_box.currentData() == "external"
-        self.circle_off_note.setVisible(not self.pl_enabled.isChecked())
-        for w in (self.pl_ext_url, self.pl_ext_model, self.pl_ext_key, self.pl_ext_test_btn):
-            self._show(w, ext)
-        for w in (self.pl_model_box, self.pl_device_box, self.pl_threads_box,
-                  self.pl_status_label, self.pl_download_btn):
-            self._show(w, not ext)
-        self._show(self.pl_progress, not ext and self._downloading_polish)
-        if ext:
-            return
-        if not polish.supported():
-            self.pl_status_label.setText(tr("Not available on this platform."))
-            self.pl_download_btn.setEnabled(False)
-            return
-        pc = self._polish_cfg()
-        if polish.installed(pc):
-            self.pl_status_label.setText(tr("Installed and ready (llama.cpp {build}, {device}).",
-                                            build=polish.LLAMA_BUILD, device=polish.resolve_device(pc["polish_device"])))
-            self.pl_download_btn.setText(tr("Re-download"))
-        else:
-            need = polish.download_size_mb(pc)
-            free = polish.free_space_mb()
-            self.pl_status_label.setText(tr("Not installed. Download is about {need} GB; {free} GB free on disk.",
-                                            need=f"{need / 1000:.1f}", free=f"{free / 1000:.1f}"))
-            self.pl_download_btn.setText(tr("Download (~{need} GB)", need=f"{need / 1000:.1f}"))
-        self.pl_download_btn.setEnabled(True)
-
-    def _ask_model_source(self):
-        """Nothing is installed and the user just switched polishing on. Most
-        people already run a model somewhere; ask before fetching gigabytes.
-        Returns 'external', 'download' or 'cancel'."""
-        pc = self._polish_cfg()
-        need = polish.download_size_mb(pc) / 1000
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(tr("Murmel — written text"))
-        box.setText(tr("Written text needs a language model."))
-        box.setInformativeText(tr(
-            "Do you already run one (Ollama, LM Studio, llama-server, vLLM …)? Then Dictate "
-            "only sends requests to it and downloads nothing.\n\n"
-            "Otherwise Dictate can download llama.cpp and Gemma 4 (about {need} GB) into "
-            "{dir}. Nothing is downloaded until you confirm.",
-            need=f"{need:.1f}", dir=polish.RUNTIME_DIR.parent))
-        b_ext = box.addButton(tr("Use my running server"), QMessageBox.ButtonRole.AcceptRole)
-        b_dl = box.addButton(tr("Download Gemma 4 ({need} GB)", need=f"{need:.1f}"), QMessageBox.ButtonRole.ActionRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
-        box.exec()
-        if box.clickedButton() is b_ext:
-            return "external"
-        if box.clickedButton() is b_dl:
-            return "download"
-        return "cancel"
-
-    def on_polish_toggled(self, on):
-        self._pl_user_toggled = True
-        if not on or polish.installed(self._polish_cfg()):
-            return
-        choice = self._ask_model_source()
-        if choice == "external":
-            self.pl_backend_box.setCurrentIndex(self.pl_backend_box.findData("external"))
-            self.pl_ext_url.setFocus()
-        elif choice == "download":
-            self.pl_backend_box.setCurrentIndex(self.pl_backend_box.findData("builtin"))
-            self._start_polish_download()
-        else:
-            self.pl_enabled.blockSignals(True)
-            self.pl_enabled.setChecked(False)
-            self.pl_enabled.blockSignals(False)
-
-    def on_download_polish(self):
-        pc = self._polish_cfg()
-        need = polish.download_size_mb(pc)
-        free = polish.free_space_mb()
-        if need:
-            ok = QMessageBox.question(
-                self, tr("Murmel — download"),
-                tr("Download about {need} GB (llama.cpp {build} for {device} and {model}) into\n"
-                   "{dir}?\n\n{free} GB free on that disk.",
-                   need=f"{need / 1000:.1f}", build=polish.LLAMA_BUILD,
-                   device=polish.resolve_device(pc["polish_device"]),
-                   model=polish.MODELS[pc["polish_model"]]["label"].split(" (")[0],
-                   dir=polish.RUNTIME_DIR.parent, free=f"{free / 1000:.1f}"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if ok != QMessageBox.StandardButton.Yes:
-                return
-        self._start_polish_download()
-
-    def _start_polish_download(self):
-        self.pl_download_btn.setEnabled(False)
-        self.pl_download_btn.setText(tr("Downloading..."))
-        self.pl_status_label.setText(tr("Starting download..."))
-        self._downloading_polish = True
-        _show_fraction(self.pl_progress, None)   # busy until the first byte count arrives
-        self._show(self.pl_progress, True)
-        pc = self._polish_cfg()
-        threading.Thread(target=self._polish_download_worker, args=(pc,), daemon=True).start()
-
-    def _polish_download_worker(self, pc):
-        try:
-            polish.download_all(pc, progress_cb=lambda m: self._pl_status.emit(m),
-                                fraction_cb=lambda f: self._pl_fraction.emit(f))
-            self._pl_done.emit(True, tr("Installed."))
-        except Exception as e:
-            self._pl_done.emit(False, tr("Download failed: {err}", err=e))
-
-    def _on_polish_download_done(self, ok, msg):
-        self._downloading_polish = False
-        self._show(self.pl_progress, False)
-        self.pl_status_label.setText(msg)
-        self.pl_download_btn.setEnabled(True)
-        self.pl_download_btn.setText(tr("Re-download") if ok else tr("Retry download"))
-        if ok:
-            self._switch_polish_on()
-            self._save_polish_source()
-
     def on_provider_changed(self):
         # Persist edits to the previously-shown provider's key (if any) before
         # swapping the display to the newly selected provider.
@@ -1508,20 +637,11 @@ class SettingsDialog(QDialog):
         # The dictation hotkey wins; the same key cannot do two things.
         paste_key = self.paste_key_box.currentData()
         copy_key = self.copy_key_box.currentData()
-        # A model source set up in this dialog (new backend or new server URL)
-        # switches written text on, as a successful test or download does.
-        pc = self._polish_cfg()
-        old_source = (self.cfg.get("polish_backend", "builtin"), (self.cfg.get("polish_external_url") or "").strip())
-        new_source = (pc["polish_backend"], pc["polish_external_url"])
-        if new_source != old_source and polish.installed(pc):
-            self._switch_polish_on()
-            pc["polish_enabled"] = self.pl_enabled.isChecked()
         return {
             "extra_keys":            self._chosen_hotkeys()[1:],
             "paste_last_key":        "" if paste_key in self._chosen_hotkeys() else paste_key,
             "copy_last_key":         "" if copy_key in self._chosen_hotkeys() + [paste_key] else copy_key,
             "history_days":          int(self.history_box.currentData()),
-            "update_feed":           self.update_feed_edit.text().strip(),
             "provider":              pid,
             "api_key":               self._keys.get("groq", ""),
             "openai_api_key":        self._keys.get("openai", ""),
@@ -1531,23 +651,7 @@ class SettingsDialog(QDialog):
             "threshold":             float(self.threshold_box.value()),
             "vocabulary":            self.vocab_edit.toPlainText().strip(),
             "local_stt_num_threads": int(self.local_threads_box.value()),
-            **pc,
-            **self._bot_cfg(),
         }
-
-
-def _windows_taskbar_is_dark():
-    """Windows draws the tray on the taskbar, which follows the *system*
-    theme (dark by default). Read it so the icon stays visible."""
-    try:
-        import winreg
-        with winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER,
-            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-        ) as k:
-            return winreg.QueryValueEx(k, "SystemUsesLightTheme")[0] == 0
-    except Exception:
-        return True
 
 
 def _linux_panel_is_dark():
@@ -1563,8 +667,7 @@ def make_tray_icon(cfg=None):
     "dark" overrides the guess."""
     choice = (cfg or {}).get("tray_icon", "auto")
     if choice == "auto":
-        dark_panel = ((core.IS_WINDOWS and _windows_taskbar_is_dark())
-                      or (core.IS_LINUX and _linux_panel_is_dark()))
+        dark_panel = _linux_panel_is_dark()
         choice = "light" if dark_panel else "dark"
     return make_mic_icon("#f0f0f0") if choice == "light" else make_mic_icon()
 
@@ -1781,145 +884,9 @@ class HistoryWindow(QWidget):
 
         self.tabs = QTabWidget()
         self.tabs.addTab(page, tr("History"))
-        self.tabs.addTab(self._build_talks_page(), tr("Conversations"))
         self.tabs.addTab(self._build_stats_page(), tr("Statistics"))
         layout = QVBoxLayout(self)
         layout.addWidget(self.tabs)
-
-    # --- the conversations with a bot (conversations.py) ----------------------------
-
-    def _build_talks_page(self):
-        self.talks, self.talks_shown = [], []
-        page = QWidget()
-        v = QVBoxLayout(page)
-        self.talk_search = QLineEdit()
-        self.talk_search.setPlaceholderText(tr("Search in questions and answers ..."))
-        self.talk_search.setClearButtonEnabled(True)
-        self.talk_search.textChanged.connect(self._fill_talks)
-        v.addWidget(self.talk_search)
-        self.talk_table = QTableWidget(0, 4)
-        self.talk_table.setHorizontalHeaderLabels([tr("Time"), tr("Bot"), tr("Program"), tr("Question")])
-        self.talk_table.verticalHeader().setVisible(False)
-        self.talk_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.talk_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.talk_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        head = self.talk_table.horizontalHeader()
-        for col in range(3):
-            head.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
-        head.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.talk_table.itemSelectionChanged.connect(self._show_talk)
-        self.talk_table.doubleClicked.connect(lambda _: self._open_talk())
-        v.addWidget(self.talk_table, 2)
-        self.talk_meta = QLabel()
-        self.talk_meta.setStyleSheet(f"color: {theme.TEXT_MUTED};")
-        self.talk_meta.setWordWrap(True)
-        v.addWidget(self.talk_meta)
-        self.talk_view = QTextBrowser()
-        self.talk_view.setOpenExternalLinks(True)
-        v.addWidget(self.talk_view, 3)
-        buttons = QHBoxLayout()
-        self.talk_open_btn = QPushButton(tr("Open in Murmel"))
-        self.talk_open_btn.setDefault(True)
-        self.talk_open_btn.setToolTip(tr("Opens the conversation in an answer window; a follow-up carries it on."))
-        self.talk_open_btn.clicked.connect(self._open_talk)
-        self.talk_term_btn = QPushButton(tr("Continue in terminal"))
-        self.talk_term_btn.setToolTip(tr("Opens this conversation in a terminal, with everything said so far."))
-        self.talk_term_btn.clicked.connect(self._talk_in_terminal)
-        self.talk_del_btn = QPushButton(tr("Delete"))
-        self.talk_del_btn.clicked.connect(self._delete_talk)
-        self.talk_clear_btn = QPushButton(tr("Delete all conversations"))
-        self.talk_clear_btn.clicked.connect(self._clear_talks)
-        for b in (self.talk_open_btn, self.talk_term_btn, self.talk_del_btn):
-            buttons.addWidget(b)
-        buttons.addStretch()
-        buttons.addWidget(self.talk_clear_btn)
-        v.addLayout(buttons)
-        return page
-
-    @staticmethod
-    def _bot_label(e) -> str:
-        kind = (e.get("resume") or {}).get("kind", "")
-        return {"claude": "Claude", "pi": "Pi"}.get(e.get("backend"), "Hermes" if kind == "hermes" else tr("Bot"))
-
-    def _refresh_talks(self):
-        try:
-            self.talks = conversations.load(self.main.cfg)
-        except Exception as e:
-            core.log.exception("could not read the conversations")
-            self.talks = []
-            self.talk_meta.setText(tr("Could not read the conversations: {err}", err=e))
-        self._fill_talks()
-
-    def _fill_talks(self):
-        self.talks_shown = conversations.search(self.talks, self.talk_search.text())[:HISTORY_ROWS_MAX]
-        self.talk_table.setRowCount(len(self.talks_shown))
-        for row, e in enumerate(self.talks_shown):
-            app, _ = answer.window_heading(wm.WMInfo(app_name=e.get("app") or "", window_title=e.get("title") or ""))
-            cells = ((e.get("updated") or "")[:16].replace("T", " "), self._bot_label(e), app,
-                     " ".join((e.get("question") or "").split())[:200])
-            for col, value in enumerate(cells):
-                self.talk_table.setItem(row, col, QTableWidgetItem(value))
-        if self.talks_shown:
-            self.talk_table.selectRow(0)
-        self._show_talk()
-
-    def _talk(self):
-        rows = self.talk_table.selectionModel().selectedRows() if self.talk_table.selectionModel() else []
-        return self.talks_shown[rows[0].row()] if rows and rows[0].row() < len(self.talks_shown) else None
-
-    def _show_talk(self):
-        e = self._talk()
-        self.talk_open_btn.setEnabled(e is not None)
-        self.talk_del_btn.setEnabled(e is not None)
-        self.talk_term_btn.setEnabled(bool(e and e.get("resume")))
-        self.talk_clear_btn.setEnabled(bool(self.talks))
-        if e is None:
-            self.talk_view.clear()
-            self.talk_meta.setText(
-                tr("The history is switched off in Settings; conversations are not kept either.")
-                if not history.enabled(self.main.cfg) else
-                tr("No conversations yet. Each one with \"Ask a bot\" is kept here.") if not self.talks else "")
-            return
-        app, title = answer.window_heading(wm.WMInfo(app_name=e.get("app") or "", window_title=e.get("title") or "",
-                                                     url=e.get("url") or ""))
-        parts = [(e.get("started") or "")[:16].replace("T", " "), self._bot_label(e)]
-        if e.get("model"):
-            parts.append(e["model"])
-        if app or title:
-            parts.append(" — ".join(x for x in (app, title) if x))
-        turns = int(e.get("turns") or 1)
-        parts.append(tr("1 question") if turns == 1 else tr("{n} questions", n=turns))
-        self.talk_meta.setText(" · ".join(parts))
-        question = "**" + answer._md_escape(e.get("question") or "") + "**\n\n"
-        self.talk_view.setMarkdown(question + (e.get("prefix") or "") + (e.get("text") or ""))
-        answer.style_links(self.talk_view.document())
-
-    def _open_talk(self):
-        e = self._talk()
-        if e is not None:
-            self.main.open_conversation(e)
-
-    def _talk_in_terminal(self):
-        e = self._talk()
-        if e is not None and e.get("resume"):
-            note = self.main.open_in_terminal(e["resume"])
-            if note:
-                self.talk_meta.setText(note)
-
-    def _delete_talk(self):
-        e = self._talk()
-        if e is not None:
-            conversations.delete(e.get("id"))
-            self._refresh_talks()
-
-    def _clear_talks(self):
-        ok = QMessageBox.question(self, tr("Murmel — History"),
-                                  tr("Delete all conversations with the bot on this computer?"),
-                                  QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                  QMessageBox.StandardButton.No)
-        if ok == QMessageBox.StandardButton.Yes:
-            conversations.clear()
-            self._refresh_talks()
 
     def _build_stats_page(self):
         page = QWidget()
@@ -1951,7 +918,6 @@ class HistoryWindow(QWidget):
         self.off_note.setVisible(not history.enabled(self.main.cfg))
         self._fill()
         self._fill_stats()
-        self._refresh_talks()
 
     def _fill(self):
         self.shown = history.search(self.entries, self.search.text())[:HISTORY_ROWS_MAX]
@@ -2047,14 +1013,9 @@ class MainWindow(QMainWindow):
         self.recorder = core.Recorder()
         self.bridge = Bridge()
         self.bridge.hotkey_press.connect(self.on_press)
-        self.bridge.ask_bot.connect(self.on_ask_bot)
         self.bridge.hotkey_release.connect(self.on_release)
         self.bridge.other_press.connect(self.on_other_press)
-        self.bridge.click.connect(self.on_click)
-        self.bridge.add_window.connect(self.on_add_window)
         self.bridge.transcribed.connect(self.on_transcribed)
-        self.bridge.polishing.connect(lambda: self.set_status("transcribing", tr("Polishing...")))
-        self.bridge.mode_changed.connect(self.on_mode_changed)
         self.bridge.error.connect(self.on_error)
         self.bridge.notify.connect(self.on_notify)
         self.bridge.cancel.connect(self.cancel_recording)
@@ -2064,45 +1025,13 @@ class MainWindow(QMainWindow):
         self._caps_lock = threading.Lock()       # Caps Lock follows the recording (capslock.py)
         self._caps_want = False
         self._caps_busy = False
-        self.focus = ForeignFocus(self)
         self._history_win = None
         self.last_text = ""
         try:
             self.last_text = (history.last(self.cfg) or {}).get("text", "")
         except Exception:
             core.log.exception("could not read the history")
-        # Pie menu: the tracker runs on listener threads, the overlay on this one.
-        self.tracker = pie.GestureTracker(lambda seg: self.bridge.mode_changed.emit(seg))
-        self._pie = None
-        self._pie_modes = []
-        # Clicking while the circle is open folds it into a pill (pie.PillOverlay);
-        # a click on a place of the circle picks that mode for the release.
-        self._pill = None
-        self._pie_open = False         # the circle is shown (or, without an overlay, the gesture runs)
-        self._pie_reopened = False     # opened again from the pill: leaving it folds it back
-        self._pie_lock = None          # (segment, path, half) picked by a click on the circle
-        self._pill_hover_since = 0.0
-        # The window context read when the hotkey went down (wm.WMInfo), before
-        # the circle or anything else can move the focus. Filled by a thread.
-        self.context = wm.WMInfo()
-        self._context_thread = None
-        self.context_image = None    # QImage of the focused window at the hotkey press (bot_send_screenshot)
-        # Windows clicked while the circle is open, each {"wid", "info", "image", "thread"}:
-        # one question can carry several (on_click).
-        self.sources = []
-        self._press_wid = None
-        self._press_title = ""
-        self._shots = {}             # text -> paths of window pictures typed after it (terminal)
-        self._clicks = 0
-        self._last_click = 0.0           # when the last left click came (double click)
-        self._strip = None           # sources.SourceStrip: the windows gathered, above the circle
-        self._strip_key = None
-        self._answers = []           # open answer.AnswerWindow, one per question
-        self._answer_target = None   # the answer window that had the focus when the hotkey went down
-        self._ask_thread = None
-        self._pie_timer = QTimer(self)
-        self._pie_timer.setInterval(16)
-        self._pie_timer.timeout.connect(self._pie_tick)
+        self._live = None                # local_stt.LiveTake of the running take
         self.key_held = False
         self.combo = False
         self.recording_active = False
@@ -2140,14 +1069,7 @@ class MainWindow(QMainWindow):
         self.settings_btn = QPushButton(tr("Settings"))
         self.settings_btn.clicked.connect(lambda: self.open_settings())
         header.addWidget(self.settings_btn)
-        self.update_btn = QPushButton()
-        self.update_btn.setDefault(True)          # the green button of the look "Tinte"
-        self.update_btn.setVisible(False)
-        self.update_btn.clicked.connect(lambda: self.install_update())
         v.addLayout(header)
-        # The update gets a line of its own, so the header keeps its width.
-        # Hidden, it takes no room (no empty row, no gap).
-        v.addWidget(self.update_btn, 0, Qt.AlignmentFlag.AlignRight)
 
         # A long info line wraps instead of widening the window (StatusLabel
         # for the status above it).
@@ -2208,14 +1130,6 @@ class MainWindow(QMainWindow):
 
         v.addStretch()
 
-        # Updates: in the tray menu and, for desktops without a tray, as a
-        # button in this window; both only while an update is there.
-        self.a_update = QAction("", self)
-        self.a_update.setVisible(False)
-        self.a_update.triggered.connect(self.install_update)
-        self.a_check_update = QAction(tr("Check for updates"), self)
-        self.a_check_update.triggered.connect(lambda: self.check_for_update(by_user=True))
-
         self.tray = None
         # Started by Krake (the workstation's own tray menu): Krake shows the
         # menu, so Murmel puts no icon of its own in the notification area.
@@ -2226,10 +1140,6 @@ class MainWindow(QMainWindow):
             menu = QMenu()
             self.a_show = a_show = QAction(tr("Show window"), self)
             a_show.triggered.connect(self.show_window)
-            self.a_polish = QAction(tr("Written text (polish)"), self)
-            self.a_polish.setCheckable(True)
-            self.a_polish.setChecked(bool(self.cfg.get("polish_enabled")))
-            self.a_polish.toggled.connect(self.on_toggle_polish)
             self.a_quit = a_quit = QAction(tr("Quit"), self)
             a_quit.triggered.connect(QApplication.quit)
             self.a_paste_last = QAction(tr("Paste last dictation"), self)
@@ -2238,45 +1148,21 @@ class MainWindow(QMainWindow):
             self.a_copy_last.triggered.connect(lambda: self.copy_last())
             self.a_history = QAction(tr("History and statistics"), self)
             self.a_history.triggered.connect(lambda: self.open_history())
-            self.a_talks = QAction(tr("Conversations with the bot"), self)
-            self.a_talks.triggered.connect(lambda: self.open_history("conversations"))
             menu.addAction(a_show)
-            menu.addAction(self.a_polish)
             menu.addSeparator()
             menu.addAction(self.a_paste_last)
             menu.addAction(self.a_copy_last)
             menu.addAction(self.a_history)
-            menu.addAction(self.a_talks)
             menu.addSeparator()
-            menu.addAction(self.a_update)
-            menu.addAction(self.a_check_update)
             menu.addAction(a_quit)
             self.tray.setContextMenu(menu)
             self.tray.activated.connect(self.on_tray)
             self.tray.show()
-            if not core.IS_LINUX:
-                # No notify-send here: desktop notifications come from the
-                # tray icon. Worker threads call core.notify, the signal
-                # hops onto the GUI thread.
-                core.set_notifier(lambda m, u, t: self.bridge.notify.emit(m, u, t))
 
         self.set_status("ready", tr("Ready"))
         self.update_info()
         self.start_listener()
         self._preload_local_if_needed()
-        self._start_polish_if_needed()
-
-        # Updates: a look into the feed a minute after the start, then hourly
-        # whether a day has passed since the last one.
-        self._update = None
-        self._updating = False
-        self.bridge.update_checked.connect(self._on_update_checked)
-        self.bridge.update_done.connect(self._on_update_done)
-        self._update_timer = QTimer(self)
-        self._update_timer.setInterval(3600 * 1000)
-        self._update_timer.timeout.connect(self._maybe_check_for_update)
-        self._update_timer.start()
-        QTimer.singleShot(60 * 1000, self._maybe_check_for_update)
 
         if not core.provider_key(self.cfg):
             QTimer.singleShot(250, self.first_run)
@@ -2305,34 +1191,6 @@ class MainWindow(QMainWindow):
             self.cfg["output_method"] = method
             core.save_config(self.cfg)
 
-    def _start_polish_if_needed(self):
-        """Bring llama-server up in the background so the first polish does
-        not wait for the model load. No-op when the feature is off."""
-        if not self.cfg.get("polish_enabled"):
-            polish.stop_server()
-            return
-        try:
-            if polish.get_server(self.cfg) is None:
-                self.set_status("error", tr("Polishing is on but not installed — open Settings"))
-        except Exception as e:
-            core.log.exception("could not start llama-server")
-            self.on_error(tr("Polishing: {err}", err=e))
-
-    def on_toggle_polish(self, on):
-        if on and not polish.installed(self.cfg):
-            # No model yet: let Settings ask whether to use a running server or
-            # download one. The tray switch follows whatever gets saved there.
-            self.a_polish.blockSignals(True)
-            self.a_polish.setChecked(False)
-            self.a_polish.blockSignals(False)
-            self.show_window()
-            self.open_settings(tab=SettingsDialog.TAB_POLISH)
-            return
-        self.cfg["polish_enabled"] = bool(on)
-        core.save_config(self.cfg)
-        self.update_info()
-        self._start_polish_if_needed()
-
     def _preload_local_if_needed(self):
         """Kick off the parakeet recognizer load in the background so the first
         real dictation isn't slowed by the ~0.8s model load + warmup."""
@@ -2354,7 +1212,7 @@ class MainWindow(QMainWindow):
         import welcome
         dlg = welcome.WelcomeDialog(self.cfg, self._welcome_save, self)
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.choice == welcome.USE_ADVANCED:
-            self.open_settings(guided=True)
+            self.open_settings()
 
     def _welcome_save(self, values: dict):
         """A step of the welcome is done: keep its settings and use them now."""
@@ -2368,11 +1226,10 @@ class MainWindow(QMainWindow):
         mode_name = tr("Push-to-talk") if self.cfg["mode"] == "ptt" else tr("Toggle")
         thr = float(self.cfg.get("threshold", 0.0))
         thr_str = tr("     Min hold: {thr}s", thr=f"{thr:.1f}") if thr > 0 else ""
-        pol = tr("     Written text: on") if self.cfg.get("polish_enabled") else ""
         # The parts of the line, set apart by dots instead of runs of spaces.
         self.info_label.setText(re.sub(r"\s{3,}", INFO_SEPARATOR, tr(
             "Mode: {mode}     Hotkey: {key}     Model: {model}{thr}{pol}",
-            mode=mode_name, key=" / ".join(k.upper().replace("_", " ") for k in core.hotkeys(self.cfg)), model=self.cfg["model"], thr=thr_str, pol=pol,
+            mode=mode_name, key=" / ".join(k.upper().replace("_", " ") for k in core.hotkeys(self.cfg)), model=self.cfg["model"], thr=thr_str, pol="",
         )).strip(" ·"))
 
     def retranslate(self):
@@ -2380,11 +1237,6 @@ class MainWindow(QMainWindow):
         Dialogs are built fresh each time, so they pick the language up."""
         self.setWindowTitle(core.APP_NAME)
         self.settings_btn.setText(tr("Settings"))
-        self.a_check_update.setText(tr("Check for updates"))
-        if self._update is not None:
-            self.a_update.setText(tr("Install update to {version}", version=self._update.version))
-            self.update_btn.setText(tr("Update {version}", version=self._update.version))
-            self.update_btn.setToolTip(self.a_update.text())
         self.history_btn.setText(tr("History"))
         if self._history_win is not None:
             self._history_win.close()
@@ -2397,23 +1249,16 @@ class MainWindow(QMainWindow):
         self._set_output_tooltips()
         if self.tray:
             self.a_show.setText(tr("Show window"))
-            self.a_polish.setText(tr("Written text (polish)"))
             self.a_paste_last.setText(tr("Paste last dictation"))
             self.a_copy_last.setText(tr("Copy last dictation"))
             self.a_history.setText(tr("History and statistics"))
-            self.a_talks.setText(tr("Conversations with the bot"))
             self.a_quit.setText(tr("Quit"))
         self.set_status("ready", tr("Ready"))
         self.update_info()
 
-    def open_settings(self, tab=0, guided=False):
+    def open_settings(self, tab=0):
         dlg = SettingsDialog(self.cfg, self)
-        if guided:
-            dlg.start_guided()
-        else:
-            dlg.tabs.setCurrentIndex(tab)
-        dlg.polish_source_ready.connect(self._on_polish_source_ready)
-        dlg.bot_ready.connect(self._on_bot_ready)
+        dlg.tabs.setCurrentIndex(tab)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             old_lang = i18n.language()
             self.cfg.update(dlg.values())
@@ -2429,28 +1274,6 @@ class MainWindow(QMainWindow):
             self.restart_listener()
             self.update_info()
             self._preload_local_if_needed()
-            if hasattr(self, "a_polish"):
-                self.a_polish.blockSignals(True)
-                self.a_polish.setChecked(bool(self.cfg.get("polish_enabled")))
-                self.a_polish.blockSignals(False)
-            self._start_polish_if_needed()
-
-    def _on_bot_ready(self, values):
-        """A bot passed the connection test in the settings: keep it now."""
-        self.cfg.update(values)
-        core.save_config(self.cfg)
-
-    def _on_polish_source_ready(self, values):
-        """The settings dialog found a working model source: save it and the
-        written-text switch now, so the circle works without pressing Save."""
-        self.cfg.update(values)
-        core.save_config(self.cfg)
-        if hasattr(self, "a_polish"):
-            self.a_polish.blockSignals(True)
-            self.a_polish.setChecked(bool(self.cfg.get("polish_enabled")))
-            self.a_polish.blockSignals(False)
-        self.update_info()
-        self._start_polish_if_needed()
 
     def start_listener(self):
         keys = set().union(*(core.KEY_MAP[k] for k in core.hotkeys(self.cfg)))
@@ -2466,8 +1289,7 @@ class MainWindow(QMainWindow):
             if injected:
                 return
             try:
-                what = route_key(k, self._target_keys, self.recorder.recording, self.tracker.active,
-                                 paste_keys, copy_keys)
+                what = route_key(k, self._target_keys, self.recorder.recording, paste_keys, copy_keys)
                 if what == "hotkey":
                     self._last_hotkey = k
                     self.bridge.hotkey_press.emit(k in caps_keys)
@@ -2475,13 +1297,6 @@ class MainWindow(QMainWindow):
                     self.bridge.cancel.emit()
                 elif what == "tolerated":
                     return   # Super / Shift alone, e.g. from the Copilot macro: not a cancel
-                elif what == "arrow":
-                    # Picks a pie-menu mode instead of cancelling the recording.
-                    self.tracker.set_segment(pie.segment_for_arrow(ARROW_KEYS[k], self.tracker.n))
-                elif what == "click":
-                    self.bridge.click.emit()
-                elif what == "add_window":
-                    self.bridge.add_window.emit()
                 elif what == "paste_last":
                     self.bridge.paste_last.emit()
                 elif what == "copy_last":
@@ -2501,14 +1316,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
-        def on_move(kind, a, b):
-            if kind == "abs":
-                self.tracker.abs_move(a, b)
-            else:
-                self.tracker.rel_move(a, b)
-
-        self.listener = _make_listener(on_press, on_release, on_move,
-                                       swallow_esc=lambda: self.recorder.recording)
+        self.listener = _make_listener(on_press, on_release)
 
     def restart_listener(self):
         if self.listener:
@@ -2531,18 +1339,6 @@ class MainWindow(QMainWindow):
         self._press_toggle = toggle
         core.log.info("hotkey %s down (%s)", self._hotkey_name(),
                       "stop" if stopping else "toggle" if toggle else "hold")
-        if not stopping:
-            self.sources, self._clicks = [], 0
-            self._last_click = 0.0
-            self._press_wid = self._active_wid()
-            self._press_title = self._active_title()
-            if self._pie is not None:
-                self._pie.badge = 0
-            # Pressed in an answer window: a follow-up there, and Brepper's own
-            # window is no picture worth sending along.
-            self._answer_target = self._focused_answer()
-            self._grab_window()
-            self._capture_context()
         if "super" in core.hotkeys(self.cfg):
             # Push-to-talk: only a hold that counts as a dictation (threshold)
             # keeps the menu shut; a short tap still opens it. Toggle: every tap dictates.
@@ -2550,15 +1346,12 @@ class MainWindow(QMainWindow):
             press = self.press_time
             QTimer.singleShot(int(wait * 1000), lambda: self._mask_super_menu(press))
         if stopping:
-            # Toggle: the circle shows from the first press until the second,
-            # which takes the place the pointer moved to.
-            self.stop_and_transcribe(self._pie_stop())
+            self.stop_and_transcribe()
             self.recording_active = False
             self._session_toggle = False
         elif self.start_recording():
             self.recording_active = True
             self._session_toggle = toggle
-            self._pie_start()
 
     SUPER_MASK_KEY = "F24"
 
@@ -2579,582 +1372,6 @@ class MainWindow(QMainWindow):
                 core.log.warning("could not keep the Super menu shut (xdotool)")
         threading.Thread(target=send, daemon=True).start()
 
-    def on_ask_bot(self, question, reasoning="", picture=True, backend="bot", model=""):
-        """Show the answer window at the pointer and stream the bot's answer
-        into it. The context is the window read when the hotkey went down.
-        Asked while an answer window had the focus, it is a follow-up there.
-        backend: "bot" (the bot service set up in Settings), "claude" (the
-        user's own Claude Code, claude_code.py) or "pi" (their own Pi,
-        pi_agent.py); a conversation stays with
-        the one it started with, and Claude with the model chosen on the
-        circle (model; "" for the setting's)."""
-        self.set_status("ready", tr("Ready"))
-        target, self._answer_target = self._answer_target, None
-        if target is not None and not target.gone:
-            self._keep_sources_for(target, picture)
-            if target.busy():
-                target.queue(question)            # its answer is still coming: the question goes right after
-            else:
-                self._ask(target, question, reasoning or target.reasoning, follow_up=True)
-            return
-        # Every question its own window; the earlier ones stay and keep streaming.
-        win = self._new_answer_window(backend, reasoning, model)
-        info = self.context
-        app, title = answer.window_heading(info)
-        win.conversation = {"id": conversations.new_id(), "started": datetime.now().isoformat(timespec="seconds"),
-                            "backend": win.backend, "model": win.model, "reasoning": win.reasoning,
-                            "question": question, "app": getattr(info, "app_name", "") or "",
-                            "title": getattr(info, "window_title", "") or "", "url": getattr(info, "url", "") or ""}
-        win.show_at(self._free_answer_spot(QCursor.pos(), win), question, self.context)
-        context = self.context if self.cfg.get("bot_send_context", True) else None
-        # Text marked in the window: the question is about that text, and the
-        # picture of the whole window would only draw the answer away from it.
-        marked = len(context.selection.strip()) if context is not None else 0
-        image = self.context_image if self.cfg.get("bot_send_screenshot") and picture and not marked else None
-        more = [dict(s, image=s["image"] if self.cfg.get("bot_send_screenshot") and picture else None)
-                for s in self.sources]
-        if more:
-            # Windows double-clicked: the question is about them; the one at
-            # the press goes only when it was double-clicked as well.
-            context, image, marked = None, None, 0
-            for s in more:                 # their titles, for the row of windows in the answer
-                if s.get("thread") is not None:
-                    s["thread"].join(0.3)
-            # The row shows the pictures that went to the bot, and only those.
-            win._set_sources([(s.get("image"), *answer.window_heading(s.get("info"))) for s in more])
-            win._refit_later()
-        elif image is not None:
-            # The picture of the window asked in goes along: shown at once, so
-            # the user sees it was taken.
-            win._set_sources([(image, *answer.window_heading(self.context))])
-            win._refit_later()
-        self.sources = []
-        core.log.info("asks %s: marked text %d chars, picture %s, %d more windows", win.backend, marked,
-                      "yes" if image is not None else "no", len(more))
-        self._ask(win, question, win.reasoning, context=context, image=image, more=more)
-
-    def _new_answer_window(self, backend="bot", reasoning="", model=""):
-        win = answer.AnswerWindow()
-        # Qt owns the window and deletes it in this thread once it is closed and
-        # the worker let go of it: dropped by the worker's thread, Python would
-        # destroy it there (access violation on Windows).
-        sip.transferto(win, None)
-        win.insert_requested.connect(lambda text: self.paste_last(refocus=True, text=text))
-        win.closed.connect(lambda w=win: self._answer_done(w, closed=True))
-        win.released.connect(lambda w=win: self._answer_done(w, streamed=True))
-        win.released.connect(lambda w=win: self._keep_conversation(w))
-        win.pending_dropped.connect(lambda w=win: self._drop_pending(w))
-        # A question sent while the answer was coming goes once it is in
-        # (after the conversation was kept with that answer).
-        win.released.connect(lambda w=win: w.send_queued() if not w.gone else None)
-        win.follow_up_requested.connect(lambda q, w=win: self._ask(w, q, w.reasoning, follow_up=True))
-        win.tools_allowed.connect(lambda names, always, w=win: self._allow_claude_tools(w, names, always))
-        win.terminal_requested.connect(lambda w=win: self._continue_in_terminal(w))
-        # The arc of the circle wins over the setting, for the whole conversation.
-        win.backend = backend if backend in ("bot", "claude", "pi") else "bot"
-        # Claude or Pi without a level chosen: the setting, "" for what the program itself is set to.
-        win.reasoning = reasoning or {"claude": self.cfg.get("claude_code_effort", ""),
-                                      "pi": self.cfg.get("pi_thinking", "")}.get(
-            win.backend, self.cfg.get("bot_reasoning", "none"))
-        win.model = model
-        win.messages = []
-        self._answers.append(win)
-        return win
-
-    def _keep_conversation(self, win):
-        """After each answer: the conversation is kept (conversations.py),
-        to be opened again from the history. GUI thread, once the answer's
-        last piece is in the window."""
-        conv = getattr(win, "conversation", None)
-        if not conv or not getattr(win, "answered", False):
-            return
-        win.answered = False
-        try:
-            entry = conversations.make(conv, win._prefix, win._display()[len(win._prefix):], win.messages,
-                                       getattr(win, "response_id", ""), getattr(win, "resume", None),
-                                       files=list(getattr(win, "_files", [])))
-            conversations.save(self.cfg, entry)
-        except Exception:
-            core.log.exception("could not keep the conversation")
-
-    def open_conversation(self, entry):
-        """A kept conversation in an answer window again, as it was left:
-        a follow-up carries it on with the same bot."""
-        win = self._new_answer_window(entry.get("backend") or "bot", entry.get("reasoning") or "",
-                                      entry.get("model") or "")
-        win.conversation = {k: entry.get(k, "") for k in ("id", "started", "backend", "model", "reasoning",
-                                                           "question", "app", "title", "url")}
-        messages = list(entry.get("messages") or [])
-        if messages and messages[-1].get("role") == "assistant":
-            messages = messages[:-1]          # the last answer goes along with the next follow-up
-        win.messages = messages
-        win.response_id = entry.get("response_id") or ""
-        win.resume = entry.get("resume") or None
-        info = wm.WMInfo(app_name=entry.get("app") or "", window_title=entry.get("title") or "",
-                         url=entry.get("url") or "")
-        screen = QGuiApplication.primaryScreen().availableGeometry()
-        spot = self._free_answer_spot(screen.center() - QPoint(answer.WIDTH // 2, answer.MAX_HEIGHT // 2), win)
-        win.show_saved(spot, entry.get("question") or "", entry.get("prefix") or "", entry.get("text") or "", info)
-        core.log.info("conversation opened again (%d turns)", int(entry.get("turns") or 1))
-        return win
-
-    def _keep_sources_for(self, win, picture=True):
-        """The windows clicked while dictating into an answer window wait
-        there for its next question, pictures too, however that question is
-        sent (Ask a bot on the circle, or Enter in its field)."""
-        if not self.sources:
-            return
-        send = bool(self.cfg.get("bot_send_screenshot")) and picture
-        win.pending_sources = getattr(win, "pending_sources", []) + [
-            dict(s, image=s["image"] if send else None) for s in self.sources]
-        self.sources = []
-        win.set_pending(self._pending_tiles(win))
-
-    @staticmethod
-    def _pending_tiles(win):
-        return [(s.get("image"), *answer.window_heading(s.get("info"))) for s in getattr(win, "pending_sources", [])]
-
-    def _drop_pending(self, win):
-        """"Remove" above the answer window's field: those windows stay home."""
-        core.log.info("windows for the next question removed (%d)", len(getattr(win, "pending_sources", [])))
-        win.pending_sources = []
-        win.set_pending([])
-
-    def _ask(self, win, question, reasoning, follow_up=False, context=None, image=None, more=()):
-        """Stream one turn into win. A follow-up sends the conversation so
-        far (the window's context and picture stay in its first message),
-        and the windows clicked for it (_keep_sources_for)."""
-        url, key, model = (self.cfg.get("bot_url") or ""), self.cfg.get("bot_key") or "", self.cfg.get("bot_model") or ""
-        if follow_up:
-            more = list(more) + getattr(win, "pending_sources", [])
-            win.pending_sources = []
-            core.log.info("asks %s again: %d more windows, %d pictures", getattr(win, "backend", "bot"),
-                          len(more), sum(s.get("image") is not None for s in more))
-            last = win.text().strip()
-            win.messages = (win.messages + ([{"role": "assistant", "content": last}] if last else [])
-                            + [{"role": "user", "content": question}])
-            win.set_pending([])
-            win.start_follow_up(question, [(s.get("image"), *answer.window_heading(s.get("info"))) for s in more])
-        win.streaming = True
-
-        def work():
-            try:
-                extra = []
-                for s in more:           # the windows clicked while the circle was open
-                    if s.get("thread") is not None:
-                        s["thread"].join(2)
-                    info = s["info"] if self.cfg.get("bot_send_context", True) else wm.WMInfo()
-                    extra.append((info, jpeg_of(s["image"]) if s.get("image") is not None else b""))
-                if not follow_up:
-                    win.messages = bot.build_messages(question, context, jpeg_of(image) if image is not None else b"",
-                                                      more=extra)
-                elif extra:
-                    win.messages[-1] = bot.follow_up_message(question, extra)
-                if getattr(win, "backend", "bot") == "claude":
-                    import claude_code
-                    client = claude_code.ClaudeCodeClient(self.cfg, reasoning, getattr(win, "model", ""),
-                                                          getattr(win, "allow_once", ()))
-                elif getattr(win, "backend", "bot") == "pi":
-                    import pi_agent
-                    client = pi_agent.PiClient(self.cfg, reasoning, getattr(win, "model", ""))
-                else:
-                    client = bot.BotClient(url, key, model, reasoning)
-                previous = getattr(win, "response_id", "") if follow_up else ""
-                for piece in client.stream(list(win.messages), previous=previous):
-                    if win.gone:
-                        break           # closed: stop reading, the connection goes with the stream
-                    if isinstance(piece, bot.Notice):
-                        win.show_notice(piece.text)
-                    elif isinstance(piece, bot.Progress):
-                        win.show_progress(piece.text)
-                    elif isinstance(piece, bot.Cards):
-                        win.add_cards(piece)
-                    else:
-                        win.append_text(piece)
-                else:
-                    win.response_id = client.response_id
-                    win.resume = self._resume_of(win, client, url) or getattr(win, "resume", None)
-                    win.answered = True          # kept on "released", after the last piece is shown
-                    win.finish()
-                win.response_id = client.response_id     # the next follow-up carries on from it
-            except Exception as e:
-                if not win.gone:
-                    win.show_error(str(e) if getattr(win, "backend", "bot") in ("claude", "pi")
-                                   else bot.error_message(e, url))
-            core.log.info("bot answered%s", " (window closed)" if win.gone else "")
-            win.released.emit()
-
-        self._ask_thread = threading.Thread(target=work, name="ask-bot", daemon=True)
-        self._ask_thread.start()
-
-    def _focused_answer(self):
-        """The answer window that has the keyboard focus, if any."""
-        return next((w for w in self._answers if not w.gone and w.isActiveWindow()), None)
-
-    @staticmethod
-    def _resume_of(win, client, bot_url) -> dict:
-        """The conversation's session for "Continue in terminal", or None."""
-        if getattr(win, "backend", "bot") in ("claude", "pi"):
-            return {"kind": win.backend, "session": client.response_id} if client.response_id else None
-        session = getattr(client, "session_id", "")
-        if not session:
-            return None                       # a bot without sessions of its own
-        import terminal
-        return {"kind": "hermes", "session": session, "profile": getattr(client, "session_profile", ""),
-                "here": terminal.is_here(bot_url)}
-
-    def _continue_in_terminal(self, win):
-        """Carry the conversation on in a terminal: open it here, or copy the
-        command for the computer Hermes runs on."""
-        note = self.open_in_terminal(getattr(win, "resume", None) or {})
-        if note:
-            win.show_note(note)
-
-    def open_in_terminal(self, r) -> str:
-        """Open the session r (_resume_of) in a terminal here, or copy the
-        command for the computer Hermes runs on. What happened, in a
-        sentence; "" when there is no session."""
-        import shlex
-        import terminal
-        if r.get("kind") == "claude":
-            import claude_code
-            argv, cwd, here = terminal.claude_command(r["session"]), str(claude_code.WORK_DIR), True
-        elif r.get("kind") == "pi":
-            import pi_agent
-            argv, cwd, here = terminal.pi_command(r["session"]), str(pi_agent.WORK_DIR), True
-        elif r.get("kind") == "hermes":
-            argv, cwd = terminal.hermes_command(r["session"], r.get("profile", "")), os.path.expanduser("~")
-            here = bool(r.get("here") and terminal.hermes_program())
-            if here and argv:
-                argv[0] = terminal.hermes_program()
-        else:
-            return ""
-        if not argv:
-            return ""
-        if here and terminal.open_terminal(argv, cwd):
-            return tr("The conversation goes on in the terminal.")
-        QApplication.clipboard().setText(shlex.join(argv))
-        return (tr("Copied: {command}. Paste it into a terminal on the computer Hermes runs on.",
-                   command=shlex.join(argv)) if not here else
-                tr("No terminal found. Copied: {command}", command=shlex.join(argv)))
-
-    def _allow_claude_tools(self, win, names, always):
-        """A card's "Allow once" (this conversation) or "Always allow"
-        (kept in the settings): Claude Code may use these connector tools."""
-        names = [n for n in names if isinstance(n, str) and n.startswith("mcp__")]
-        win.allow_once = list(dict.fromkeys(list(getattr(win, "allow_once", ())) + names))
-        if always:
-            import claude_code
-            self.cfg["claude_code_allowed_tools"] = list(dict.fromkeys(claude_code.allowed_always(self.cfg) + names))
-            core.save_config(self.cfg)
-
-    def _answer_done(self, win, closed=False, streamed=False):
-        if closed and win in self._answers:
-            self._answers.remove(win)
-        if streamed:
-            win.streaming = False
-        if win.gone and not win.streaming:
-            win.deleteLater()
-
-    def _free_answer_spot(self, pos, new):
-        """Where a new answer window goes: at the pointer, or a step down and
-        to the right while another open answer already sits there."""
-        spot = QPoint(pos)
-        for _ in range(12):
-            if not any(w is not new and not w.gone and (w.anchor() - spot).manhattanLength() < 24
-                       for w in self._answers):
-                break
-            spot += QPoint(28, 28)
-        return spot
-
-    # ------------------------------------------------------------------ updates
-    def _tell(self, msg, urgency="normal", timeout_ms=5000):
-        """A desktop notification that shows everywhere: notify-send on Linux
-        (GNOME does not show the tray icon's own messages), the tray icon on
-        Windows and macOS. In a thread, as notify-send is a program."""
-        threading.Thread(target=core.notify, args=(msg, urgency, timeout_ms), daemon=True).start()
-
-    def _maybe_check_for_update(self):
-        if time.time() - float(self.cfg.get("update_last_check") or 0) >= updater.CHECK_EVERY:
-            self.check_for_update()
-
-    def check_for_update(self, by_user=False):
-        """Look into the feed in a thread; the answer comes back as
-        bridge.update_checked."""
-        if updater.install_kind() in ("source", "unsupported"):
-            if by_user:
-                self._tell(tr("This copy of Dictate cannot update itself."), "normal", 4000)
-            return
-
-        def work():
-            try:
-                self.bridge.update_checked.emit(updater.check(self.cfg), "", by_user)
-            except Exception as e:
-                core.log.warning("update check failed: %s", e)
-                self.bridge.update_checked.emit(None, str(e), by_user)
-
-        threading.Thread(target=work, name="update-check", daemon=True).start()
-
-    def _on_update_checked(self, update, error, by_user):
-        if not error:
-            self.cfg["update_last_check"] = time.time()
-            core.save_config(self.cfg)
-        self._update = update
-        write_krake_status(update)
-        if update is not None:
-            label = tr("Install update to {version}", version=update.version)
-            self.a_update.setText(label)
-            self.a_update.setVisible(True)
-            self.update_btn.setText(tr("Update {version}", version=update.version))   # short: the header stays narrow
-            self.update_btn.setToolTip(label)
-            self.update_btn.setVisible(True)
-            core.log.info("update available: %s", update.version)
-            if by_user:
-                # Asked for it: ask back right away instead of a notification.
-                self.cfg["update_announced"] = update.version
-                core.save_config(self.cfg)
-                if self._ask_update(update):
-                    self.install_update()
-            elif self.cfg.get("update_announced") != update.version:
-                self.cfg["update_announced"] = update.version
-                core.save_config(self.cfg)
-                self._tell(tr("Murmel {version} is ready. Tray menu → Install update.",
-                              version=update.version), "normal", 8000)
-        elif by_user:
-            if error:
-                QMessageBox.warning(self, tr("Murmel — update"), error)
-            else:
-                QMessageBox.information(self, tr("Murmel — update"),
-                                        tr("Murmel is up to date ({version}).", version=updater.current_version()))
-
-    def _ask_update(self, update) -> bool:
-        """Install now? Installing restarts Dictate."""
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(tr("Murmel — update"))
-        box.setText(tr("Murmel {version} is ready.", version=update.version))
-        box.setInformativeText(tr("You have {current}. Install now? Dictate restarts afterwards.",
-                                  current=updater.current_version())
-                               + (f"\n\n{update.notes}" if update.notes else ""))
-        b_install = box.addButton(tr("Install"), QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(b_install)
-        box.exec()
-        return box.clickedButton() is b_install
-
-    def install_update(self):
-        update = self._update
-        if update is None or self._updating:
-            return
-        self._updating = True
-        self.a_update.setEnabled(False)
-        self.update_btn.setEnabled(False)
-        self.set_status("transcribing", tr("Downloading update {version}...", version=update.version))
-
-        def work():
-            try:
-                # The feed may have moved on since it was checked (a newer
-                # build replaced the announced one, whose file is then gone
-                # from the signed list); install what it offers now.
-                fresh = updater.check(self.cfg) or update
-                folder = updater.download(fresh)
-                self.bridge.update_done.emit(updater.install(folder, fresh), "")
-            except Exception as e:
-                core.log.warning("update failed: %s", e)
-                self.bridge.update_done.emit(None, str(e) or e.__class__.__name__)
-
-        threading.Thread(target=work, name="update-install", daemon=True).start()
-
-    def _on_update_done(self, restart, error):
-        self._updating = False
-        self.a_update.setEnabled(True)
-        self.update_btn.setEnabled(True)
-        if error:
-            self.set_status("error", tr("Update failed: {err}", err=error[:80]))
-            self._tell(tr("Update failed: {err}", err=error), "critical", 8000)
-            return
-        core.log.info("update installed, restarting")
-        if self.krake:
-            # The service restarts Murmel on this exit code; a process
-            # started from here would die with the service's old run.
-            QApplication.exit(KRAKE_RESTART_CODE)
-            return
-        if restart:
-            # Start the new version once this one has let go of its lock.
-            if core.IS_WINDOWS:
-                subprocess.Popen(restart, creationflags=0x00000008, close_fds=True)
-            else:
-                subprocess.Popen(["sh", "-c", 'sleep 2; exec "$0"'] + restart, start_new_session=True,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        QApplication.quit()
-
-    def _grab_window(self):
-        """A picture of the focused window, taken on the hotkey press before
-        the circle is drawn; only when the bot may get one. On the GUI thread
-        (Qt grabs there), about 20 ms."""
-        self.context_image = None if self._answer_target is not None else self._window_picture()
-
-    def _wants_picture(self) -> bool:
-        import claude_code
-        import pi_agent
-        return bool(self.cfg.get("bot_send_screenshot") and (bot.configured(self.cfg) or claude_code.enabled(self.cfg)
-                                                              or pi_agent.enabled(self.cfg)))
-
-    @staticmethod
-    def _active_title():
-        try:
-            return wm.get_backend().active_title()
-        except Exception:  # noqa: BLE001
-            return ""
-
-    @staticmethod
-    def _active_wid():
-        try:
-            return wm.get_backend().active_window_id()
-        except Exception:  # noqa: BLE001
-            return None
-
-    def _window_picture(self, force=False):
-        """A QImage of the focused window, or None (no picture wanted or
-        possible). force: wanted anyway (a window gathered for a terminal)."""
-        if not (force or self._wants_picture()):
-            return None
-        backend = wm.get_backend()
-        if not backend.can_grab:
-            return None
-        wid = backend.active_window_id()
-        if not wid:
-            return None
-        try:
-            if core.IS_WINDOWS:
-                image = grab_hwnd(wid)
-                if image is not None and not image.isNull():
-                    return image
-            shot = QGuiApplication.primaryScreen().grabWindow(wid)
-            if not shot.isNull():
-                return shot.toImage()
-        except Exception:
-            core.log.exception("window picture failed")
-        return None
-
-    def on_click(self):
-        """The left button while the hotkey is held: no cancel. On a place
-        of the circle it picks that mode for the release and folds the
-        circle into the pill. Anywhere else the click goes to that window,
-        where the dictated text then lands; the circle folds into the pill
-        beside it. A double click brings the window along, like the middle
-        button."""
-        if not self.recording_active or not self.tracker.active:
-            return
-        p = QCursor.pos()
-        if self._strip is not None and self._strip.isVisible() and self._strip.geometry().contains(p):
-            # On the strip of gathered windows: a click on a tile takes it out.
-            index = self._strip.tile_at(p)
-            if index is not None:
-                self._remove_source(index)
-            self._last_click = 0.0
-            return
-        if self._pie_open and self._pie is not None and self._pie.on_places(p, centre=self._pie_reopened):
-            if getattr(self, "_pie_follows_pointer", False):
-                self.tracker.abs_move(p.x(), p.y())       # the place under the click, not the last tick's
-            self._pie_lock = (self.tracker.segment, list(self.tracker.path), self.tracker.half)
-            if self._pie_lock[0] is None:
-                self._pie_lock = None
-            self._last_click = 0.0
-            self._pie_fold(self._pill.anchor if self._pie_reopened and self._pill is not None else self._pie.centre)
-            core.log.info("mode picked on the circle: %s", self._lock_label())
-            return
-        now = time.monotonic()
-        double = now - self._last_click < QApplication.styleHints().mouseDoubleClickInterval() / 1000
-        self._last_click = 0.0 if double else now      # a third click starts anew
-        self._circle_to_click(add=double)
-
-    def on_add_window(self):
-        """The middle button (or a double click) while the hotkey is held:
-        the clicked window comes along as one more source of the question
-        (its title, marked text, picture)."""
-        self._circle_to_click(add=True)
-
-    def _circle_to_click(self, add: bool):
-        if not self.recording_active or not self.tracker.active:
-            return
-        self._clicks += 1
-        if self._pie is not None and pie.use_overlay():
-            self._pie_fold(QCursor.pos())        # the pill beside the click, the window free to see
-        else:
-            self._pie_start()                    # no circle drawn: the gesture starts anew here
-        if add:
-            # The click has to reach the window and give it the focus first.
-            QTimer.singleShot(250, self._add_clicked_source)
-
-    def _add_clicked_source(self):
-        if not self.recording_active:
-            return
-        # A window and its title: the tabs of a browser share one window, and
-        # each tab is a source of its own.
-        wid, title = self._active_wid(), self._active_title()
-        # The window at the press comes along only when double-clicked too;
-        # an answer window of Brepper's never: its conversation is there already.
-        own = self._answer_target is not None and (wid, title) == (self._press_wid, self._press_title)
-        if wid is None or own or any((s["wid"], s.get("title", "")) == (wid, title) for s in self.sources):
-            core.log.info("clicked window not added: %s", "no window in front" if wid is None else
-                          "it is the answer window" if own else "already added")
-            return
-        if len(self.sources) >= MAX_SOURCES:
-            return
-        source = {"wid": wid, "title": title, "info": wm.WMInfo(), "image": self._window_picture(force=self._press_in_terminal()),
-                  "thread": None}
-        deep = bot.configured(self.cfg) and self.cfg.get("bot_send_context", True)
-
-        def work():
-            source["info"] = wm.get_backend().get_info(deep=deep)
-        source["thread"] = threading.Thread(target=work, name="context-click", daemon=True)
-        source["thread"].start()
-        self.sources.append(source)
-        core.log.info("one more window for the question (%d)", len(self.sources))
-        # No mode is picked for the user: Ask a bot on the circle sends them
-        # to the bot, a dictation into a terminal types their picture files.
-        self._sources_changed(flash=True)
-
-    def _sources_changed(self, flash=False):
-        """The count on the pill and the circle, and the strip, anew."""
-        if self._pill is not None and self._pill.isVisible():
-            self._pill.set_text(self._lock_label(), len(self.sources))
-            self._show_strip(flash=flash)
-        if self._pie is not None:
-            self._pie.badge = len(self.sources)
-        if self._pie is not None and self._pie.isVisible():
-            self._pie.update()
-            self._show_strip()
-        if not self.sources:
-            self._hide_strip()
-
-    def _remove_source(self, index):
-        """A window taken out of the question again (its tile clicked)."""
-        if 0 <= index < len(self.sources):
-            self.sources.pop(index)
-            core.log.info("window taken out of the question (%d left)", len(self.sources))
-            self._strip_key = None
-            self._sources_changed()
-
-    def _capture_context(self):
-        """Read program, window title, pointer and marked text now, in a
-        thread: the lookup calls other programs and must not hold up the
-        recording or the circle."""
-        self.context = wm.WMInfo()
-        deep = bot.configured(self.cfg) and self.cfg.get("bot_send_context", True)
-
-        def work():
-            t = time.monotonic()
-            info = wm.get_backend().get_info(deep=deep)
-            self.context = info
-            core.log.debug("context: app=%r title=%r pointer=%s,%s marked=%d chars url=%s (%.0f ms)",
-                           info.app_name, info.window_title, info.pointer_x, info.pointer_y,
-                           len(info.selection), info.url_source or "-", (time.monotonic() - t) * 1000)
-
-        self._context_thread = threading.Thread(target=work, name="context", daemon=True)
-        self._context_thread.start()
-
     def on_other_press(self):
         if not self.key_held:
             return
@@ -3163,7 +1380,6 @@ class MainWindow(QMainWindow):
         # a combo while pressing the hotkey shouldn't kill an ongoing session
         # that was started by a previous tap.
         if not self._session_toggle and self.recording_active:
-            self._pie_stop()
             self._discard_take()
             self.recording_active = False
             self.set_status("ready", tr("Cancelled (combo)"))
@@ -3181,7 +1397,6 @@ class MainWindow(QMainWindow):
         transcribed, typed or kept in the history."""
         if not self.recording_active and not self.recorder.recording:
             return
-        self._pie_stop()
         self._discard_take()
         self.recording_active = False
         self.set_status("ready", tr("Cancelled (Esc)"))
@@ -3196,264 +1411,20 @@ class MainWindow(QMainWindow):
         self.key_held = False
         core.log.info("hotkey %s up after %.2fs", self._hotkey_name(), time.monotonic() - self.press_time)
         if self._press_toggle:
-            return                       # toggle: the circle stays until the second press
-        mode = self._pie_stop()
+            return                       # toggle: the take goes on until the next press
         if not self.recording_active:
             return
         duration = time.monotonic() - self.press_time
-        if self._clicks and duration < 1.0:
-            # A quick Ctrl+click is a shortcut in the program (a link in a new tab), not a dictation.
-            self._discard_take()
-            self.recording_active = False
-            self.set_status("ready", tr("Ready"))
-            return
         min_hold = float(self.cfg.get("threshold", 0.0))
         if min_hold > 0 and duration < min_hold:
             self._discard_take()
             self.recording_active = False
             self.set_status("ready", tr("Discarded (held {dur}s)", dur=f"{duration:.1f}"))
             return
-        self.stop_and_transcribe(mode)
+        self.stop_and_transcribe()
         self.recording_active = False
 
     # ------------------------------------------------------------------ pie menu
-    def _pie_start(self, pos=None, reopen=False):
-        """Hotkey went down: start reading the pointer, show the circle
-        (around pos, default the pointer). reopen: from the pill, keeping
-        what was picked and gathered so far."""
-        if not reopen:
-            self._pie_lock = None
-            self._hide_pill()
-        self._pie_reopened = reopen
-        ring = pie.ring(self.cfg)
-        if not self.cfg.get("polish_enabled"):
-            # Without written text the modes cannot work; a bot still can.
-            ring = [m if m and m["id"] in pie.ASK_IDS else None for m in ring]
-        if not any(ring):
-            return
-        self._pie_modes = ring                      # None where a place is empty
-        modes = [m or {"name": ""} for m in ring]
-        overlay = pie.use_overlay()
-        follow = overlay and pie.follows_pointer()
-        pos = (pos or QCursor.pos()) if overlay else None
-        self._pie_open = True
-        if overlay:
-            if self._pie is None:
-                self._pie = pie.PieOverlay()
-            centre = self._pie.show_at(modes, pos)
-            if follow and centre != pos:
-                # Near the edge of the screen the circle moved in to fit:
-                # the pointer goes to its centre, so the dot is the pointer.
-                QCursor.setPos(centre)
-                pos = centre
-        subs = {i: m["children"] for i, m in enumerate(modes) if m.get("children")}
-        halves = [i for i, m in enumerate(modes) if m.get("halves")]
-        origin, scale = pie.pointer_origin(pos) if pos is not None else (None, 1.0)
-        # Linux with the circle drawn: the pointer's real position, read on
-        # each tick, not evdev's raw mouse counts, which know nothing of the
-        # pointer's acceleration and so wandered off from it.
-        self._pie_follows_pointer = follow and sys.platform != "win32"
-        self.tracker.start(len(modes), origin=origin, subs=subs, halves=halves, scale=scale,
-                           absolute=self._pie_follows_pointer)
-        if self.listener is not None:
-            self.listener.track_motion = True
-        if overlay:
-            self._pie_timer.start()
-        else:
-            pie.gnome_osd(tr("Verbatim"))
-
-    def _pie_stop(self):
-        """Hotkey released or recording cancelled. Returns the chosen mode
-        dict or None for the centre (as spoken)."""
-        if self.listener is not None:
-            self.listener.track_motion = False
-        on_places = self._pie is not None and self._pie.on_places(QCursor.pos(), centre=True)
-        seg = self.tracker.stop() if self.tracker.active else None
-        path = list(self.tracker.path)
-        half = self.tracker.half
-        # The first circle takes the direction the pointer moved, as ever.
-        # Once folded (or opened again from the pill) the place clicked on
-        # counts, unless the pointer is on another place right now.
-        if not self._pie_open or (self._pie_reopened and not on_places):
-            seg, path, half = self._pie_lock or (None, [], None)
-        self._pie_open = self._pie_reopened = False
-        self._pie_lock = None
-        self._pie_timer.stop()
-        self._hide_strip()
-        self._hide_pill()
-        if self._pie is not None and self._pie.isVisible():
-            self._pie.hide()
-        if seg is None or seg >= len(self._pie_modes):
-            return None
-        chosen = self._pie_modes[seg]
-        # The pieces of the arcs ("Ask your bot": Local or Claude, the model,
-        # how long to think) ride along.
-        picked = pie.chosen_pieces(chosen, path)
-        if picked:
-            chosen = dict(chosen, choices=[c.get("id", "") for c in picked], choice=picked[-1].get("id", ""),
-                          choice_name=" · ".join(c.get("name", "") for c in picked))
-        # A place in two halves: the upper one (or an arrow key) sends the picture.
-        if (chosen or {}).get("halves"):
-            chosen = dict(chosen, picture=half is None or half == pie.upper_half(seg, len(self._pie_modes)))
-        # An empty place is the centre: as spoken, no model.
-        return chosen
-
-    def _source_tiles(self, pictures=True, more=None):
-        """The windows of the question as tiles (sources.py): the ones
-        double-clicked, in that order."""
-        def tile(image, info):
-            return (image if pictures else None, *answer.window_heading(info))
-        more = self.sources if more is None else more
-        return [tile(s.get("image"), s.get("info")) for s in more]
-
-    def _show_strip(self, flash=False):
-        """The strip of gathered windows above the circle, from two windows
-        on; drawn anew when one is added or its title arrives. Folded into
-        the pill, a window just added flashes it beside the pill (flash):
-        the user sees the window was taken."""
-        if not self.sources:
-            return
-        flashing = self._strip is not None and self._strip.flashing
-        if self._pie is not None and self._pie.isVisible():
-            centre, radius = self._pie.geometry().center(), pie.RING
-            top = self._pie_modes[0] if self._pie_modes else None
-            below = bool(top and top.get("children"))
-            if flashing:
-                self._strip.stop_flash()
-        elif self._pill is not None and self._pill.isVisible() and (flash or flashing):
-            centre, radius, below = self._pill.geometry().center(), self._pill.height() // 2, False
-        else:
-            return
-        tiles = self._source_tiles(pictures=bool(self.cfg.get("bot_send_screenshot")) or self._press_in_terminal())
-        key = (centre.x(), centre.y(), tuple((t[1], t[2], t[0] is not None) for t in tiles))
-        if self._strip is None:
-            import sources
-            self._strip = sources.SourceStrip()
-        if flash:
-            self._strip.flash()
-        if key == self._strip_key and self._strip.isVisible():
-            return
-        self._strip_key = key
-        self._strip.show_tiles(tiles, centre, radius, below=below)
-
-    def _near_strip(self, p) -> bool:
-        """The pointer is on the strip above the open circle, or in the band
-        between the two, where it passes on its way to a tile."""
-        strip = self._strip
-        if strip is None or not strip.isVisible() or self._pie is None or not self._pie.isVisible():
-            return False
-        g = strip.geometry()
-        c = self._pie.geometry().center()
-        if math.hypot(p.x() - c.x(), p.y() - c.y()) <= pie.RING:
-            return False                 # on the circle itself: its places count
-        band = QRect(g.left(), min(g.top(), c.y()), g.width(), abs(c.y() - g.center().y()) + g.height() // 2)
-        return g.adjusted(-STRIP_MARGIN, -STRIP_MARGIN, STRIP_MARGIN, STRIP_MARGIN).contains(p) or band.contains(p)
-
-    def _hide_strip(self):
-        self._strip_key = None
-        if self._strip is not None:
-            self._strip.stop_flash()
-            if self._strip.isVisible():
-                self._strip.hide()
-
-    def _pie_tick(self):
-        p = QCursor.pos()
-        if not self._pie_open:
-            # Folded: resting the pointer on the pill opens the circle there again.
-            if self._pill is not None and self._pill.isVisible() and self._pill.geometry().contains(p):
-                now = time.monotonic()
-                if not self._pill_hover_since:
-                    self._pill_hover_since = now
-                elif now - self._pill_hover_since >= pie.PILL_DWELL:
-                    self._pie_reopen(p)
-            else:
-                self._pill_hover_since = 0.0
-            if self.sources and self._strip is not None and self._strip.flashing:
-                self._show_strip()          # the title of the window just added arrives
-            return
-        # On the strip (or on the way to it) the pointer takes windows out:
-        # the place picked so far stays, and the circle stays open.
-        at_strip = self._near_strip(p)
-        if getattr(self, "_pie_follows_pointer", False) and self.tracker.active:
-            if self.listener is not None:
-                self.listener.track_motion = not at_strip
-            if not at_strip:
-                self.tracker.abs_move(p.x(), p.y())
-        if self.sources:
-            self._show_strip()
-        if self._pie is not None and self._pie.isVisible():
-            self._pie.set_state(self.tracker.segment, self.tracker.vector(), self.tracker.path, self.tracker.half)
-            # The centre lets clicks through on the first circle (a quick
-            # Ctrl+click on a link); opened again from the pill it is
-            # "Verbatim", a place like the others.
-            self._pie.set_catching(self._pie.on_places(p, centre=self._pie_reopened))
-            if self._pie_reopened:
-                c = self._pie.centre
-                far = pie.ring_outer(self._pie.modes, self.tracker.segment, self.tracker.path) + pie.DEAD_ZONE
-                if math.hypot(p.x() - c.x(), p.y() - c.y()) > far and not at_strip:
-                    self._pie_fold(self._pill.anchor if self._pill is not None else p)
-
-    def _pie_fold(self, at):
-        """The circle folds into the pill beside at: the pointer is free to
-        switch windows, the mode picked so far stays for the release."""
-        if self._pie is None:
-            return
-        self._pie.hide()
-        self._hide_strip()
-        self._pie_open = self._pie_reopened = False
-        if self.listener is not None:
-            self.listener.track_motion = False
-        if self._pill is None:
-            self._pill = pie.PillOverlay()
-        self._pill.show_at(self._lock_label(), len(self.sources), at)
-        self._pill_hover_since = 0.0
-
-    def _pie_reopen(self, at):
-        """The pointer rested on the pill: the circle opens around it again."""
-        self._hide_pill()
-        self._pie_start(pos=at, reopen=True)
-        if self._pie is not None:
-            self._pie.badge = len(self.sources)
-
-    def _hide_pill(self):
-        self._pill_hover_since = 0.0
-        if self._pill is not None and self._pill.isVisible():
-            self._pill.hide()
-
-    def _lock_label(self):
-        """What the pill says: the mode the release will take."""
-        if self._pie_lock is None:
-            return tr("Verbatim")
-        return self._mode_label(*self._pie_lock)
-
-    def _mode_label(self, seg, path, half):
-        """The name of a place with its half and the pieces of its arcs."""
-        chosen = self._pie_modes[seg] if seg is not None and seg < len(self._pie_modes) else None
-        if not chosen:
-            return tr("Verbatim")
-        name = chosen["name"]
-        halves = chosen.get("halves")
-        if halves:
-            up = half is None or half == pie.upper_half(seg, len(self._pie_modes))
-            name = f"{name} · {halves['picture'] if up else halves['none']}"
-        for piece in pie.chosen_pieces(chosen, path):
-            name = f"{name} · {piece.get('name', '')}"
-        return name
-
-    def on_mode_changed(self, seg):
-        path, half = list(self.tracker.path), self.tracker.half
-        name = self._mode_label(seg, path, half)
-        if not self._pie_open and self._pill is not None and self._pill.isVisible():
-            # Folded, an arrow key picks the place straight away.
-            self._pie_lock = (seg, path, half) if seg is not None else None
-            self._pill.set_text(self._lock_label(), len(self.sources))
-            name = self._lock_label()
-        elif self._pie is not None and self._pie.isVisible():
-            self._pie.set_state(seg, self.tracker.vector(), path, half)
-        elif not pie.use_overlay():
-            pie.gnome_osd(name)
-        self.set_status("recording", tr("Recording... ({name})", name=name) if seg is not None else tr("Recording..."))
-
     def start_recording(self) -> bool:
         if not core.provider_key(self.cfg):
             self.set_status("error", tr("No API key — open Settings"))
@@ -3477,7 +1448,7 @@ class MainWindow(QMainWindow):
         live, self._live = getattr(self, "_live", None), None
         return live
 
-    def stop_and_transcribe(self, mode=None):
+    def stop_and_transcribe(self):
         # Transcription takes a while, so it runs on a worker thread and the
         # status updates immediately from the main thread.
         self._release_t = time.monotonic()
@@ -3488,48 +1459,7 @@ class MainWindow(QMainWindow):
         take = self.recorder.detach()
         live = self._end_live()
         # The window that has the focus now is the one that gets the text.
-        wanted = self.cfg.get("polish_enabled") or history.enabled(self.cfg) or self.sources
-        t = time.monotonic()
-        ctx = polish.active_window() if wanted else ("", "")
-        core.log.info("stop: window read in %.2fs", time.monotonic() - t)
-        shots = []
-        if self.sources and not (mode and mode.get("id") in pie.ASK_IDS) and core.is_terminal(ctx[0]):
-            shots = self._save_shots()
-        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, ctx, mode, shots, live),
-                         daemon=True).start()
-
-    def _press_in_terminal(self) -> bool:
-        """Was the hotkey pressed in a terminal? Windows gathered there go
-        in as picture files (their paths typed after the text), not to the bot."""
-        t = self._context_thread
-        if t is not None and t.is_alive():
-            t.join(0.3)
-        return core.is_terminal(self.context.app_name)
-
-    def _save_shots(self) -> list:
-        """The pictures of the windows gathered, saved as PNG files; their
-        paths, quoted where they hold a space. Pictures older than a day go."""
-        folder = core.SHOTS_DIR
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            cutoff = time.time() - core.SHOTS_KEEP_S
-            for old in folder.glob("*.png"):
-                if old.stat().st_mtime < cutoff:
-                    old.unlink(missing_ok=True)
-        except OSError:
-            core.log.exception("pictures folder")
-            return []
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        paths = []
-        for i, s in enumerate(self.sources, 1):
-            image = s.get("image")
-            if image is None or image.isNull():
-                continue
-            path = folder / f"window-{stamp}-{i}.png"
-            if image.save(str(path), "PNG"):
-                paths.append(f'"{path}"' if " " in str(path) else str(path))
-        core.log.info("%d window pictures for the terminal", len(paths))
-        return paths
+        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, live), daemon=True).start()
 
     def _discard_take(self):
         live = self._end_live()
@@ -3537,11 +1467,15 @@ class MainWindow(QMainWindow):
             live.cancel()
         self.recorder.finish(self.recorder.detach())
 
-    def _stop_and_transcribe_worker(self, take, ctx=("", ""), mode=None, shots=(), live=None):
+    def _stop_and_transcribe_worker(self, take, live=None):
+        # The window that has the focus now is the one that gets the text
+        # (for the history), read while the trailing audio comes in.
+        t = time.monotonic()
+        ctx = core.active_window() if history.enabled(self.cfg) else ("", "")
         # Short trailing buffer: PipeWire has ~50-100ms input latency and
         # people typically finish the last syllable *after* they release the
         # hotkey. Without this the last word tends to get clipped.
-        time.sleep(TRAILING_S)
+        time.sleep(max(0.0, TRAILING_S - (time.monotonic() - t)))
         audio = self.recorder.finish(take)
         if audio is None:
             if live is not None:
@@ -3577,43 +1511,18 @@ class MainWindow(QMainWindow):
                 core.keep_failed_audio(audio)
             self.bridge.error.emit(tr("Nothing transcribed ({secs}s) — {why}", secs=f"{secs:.1f}", why=why))
             return
-        raw = text
-        mode_name = (mode or {}).get("name", "")
-        if mode and mode.get("id") in pie.ASK_IDS:
-            # A question, not a dictation: nothing is typed, the answer window takes over.
-            backend, reasoning, model = pie.backend_of(mode)
-            self.bridge.ask_bot.emit(raw, reasoning, mode.get("picture", True), backend, model)
-            return
-        if not mode:
-            # Centre (no mode chosen): exactly as spoken, on one line. A line
-            # break would be an Enter in a console and send half a sentence.
-            text = " ".join(raw.split())
-        elif self.cfg.get("polish_enabled"):
-            self.bridge.polishing.emit()
-            t1 = time.monotonic()
-            try:
-                text = polish.polish(self.cfg, raw, *ctx, mode=(mode or {}).get("instructions", ""))
-                core.log.info("polished %d -> %d chars in %.1fs (%s%s)", len(raw), len(text),
-                              time.monotonic() - t1, ctx[0] or "no window",
-                              f", mode {mode_name}" if mode_name else "")
-            except Exception as e:
-                # Never lose a dictation over the polish: type the raw text.
-                core.log.warning("polish skipped after %.1fs: %s", time.monotonic() - t1, e)
-                core.notify(tr("Typed as spoken — polishing skipped: {err}", err=str(e)[:120]), urgency="normal", timeout_ms=4000)
-                text = raw
-        if shots:
-            self._shots[text] = shots          # typed after the text (on_transcribed)
-        self.bridge.transcribed.emit(text, raw, mode_name)
-        self._remember(text, raw, secs, ctx, mode_name)
+        # On one line: a line break would be an Enter in a console and send half a sentence.
+        text = " ".join(text.split())
+        self.bridge.transcribed.emit(text)
+        self._remember(text, secs, ctx)
 
-    def _remember(self, text, raw, secs, ctx, mode_name):
+    def _remember(self, text, secs, ctx):
         """Add the dictation to the history (worker thread; a full disk must
         not cost the dictation, which is already on its way)."""
         if not history.enabled(self.cfg):
             return
         try:
-            history.add(self.cfg, history.make_entry(text, raw, secs, *ctx, provider=self.cfg.get("provider", ""),
-                                                     mode=mode_name))
+            history.add(self.cfg, history.make_entry(text, text, secs, *ctx, provider=self.cfg.get("provider", "")))
             self.bridge.history_changed.emit()
         except Exception:
             core.log.exception("could not write the history")
@@ -3634,15 +1543,11 @@ class MainWindow(QMainWindow):
         threading.Thread(target=self._insert_worker, args=(text, refocus), daemon=True).start()
 
     def _insert_worker(self, text, refocus):
-        if refocus:
-            self.focus.restore()
-            time.sleep(0.35)     # the window manager hands the focus over
-        else:
-            time.sleep(0.15)     # the paste key itself is still on its way up
-        app = polish.active_window()[0] if core.IS_WINDOWS else ""
+        # From a menu the focus goes back to the program by itself as the menu closes.
+        time.sleep(0.35 if refocus else 0.15)     # the paste key itself is still on its way up
         if self.cfg.get("trailing_space", True):
             text = core.with_trailing_space(text)
-        core.type_text(text, app, self.cfg.get("output_method", "paste"))
+        core.type_text(text, "", self.cfg.get("output_method", "paste"))
 
     def copy_last(self, text=None):
         text = self.last_text if text is None else text
@@ -3652,56 +1557,28 @@ class MainWindow(QMainWindow):
         QApplication.clipboard().setText(text)
         core.notify(tr("Copied to the clipboard"), timeout_ms=1500)
 
-    def open_history(self, tab=None):
-        """The history window; tab: "conversations" opens it on that tab."""
+    def open_history(self):
         if self._history_win is None:
             self._history_win = HistoryWindow(self)
         self._history_win.refresh()
-        if tab == "conversations":
-            self._history_win.tabs.setCurrentIndex(1)
         self._history_win.showNormal()
         self._history_win.raise_()
         self._history_win.activateWindow()
 
-    def on_transcribed(self, text, raw="", mode_name=""):
-        target, self._answer_target = self._answer_target, None
-        if text and target is not None and not target.gone:
-            # Dictated into an answer window: the words go into its follow-up field,
-            # the windows clicked meanwhile wait there for that question.
-            self._keep_sources_for(target)
-            self.last_text = text
-            self.last.setPlainText(text)
-            target.add_to_input(text)
-            self.set_status("ready", tr("Ready"))
-            return
+    def on_transcribed(self, text):
         if text:
             self.last_text = text
-            # Only Windows chooses by program (paste or keystrokes).
-            app = polish.active_window()[0] if core.IS_WINDOWS else ""
             method = self.cfg.get("output_method", "paste")
-            shots = self._shots.pop(text, [])
             out = core.with_trailing_space(text) if self.cfg.get("trailing_space", True) else text
-            threading.Thread(target=self._type_out, args=(out, app, method, shots, self._release_t),
-                             daemon=True).start()
-            if raw and raw != text:
-                tag = f" [{mode_name}]" if mode_name else ""
-                self.last.setPlainText(text + "\n\n" + tr("— as spoken{tag}: {raw}", tag=tag, raw=raw))
-            else:
-                self.last.setPlainText(text)
+            threading.Thread(target=self._type_out, args=(out, method, self._release_t), daemon=True).start()
+            self.last.setPlainText(text)
         self.set_status("ready", tr("Ready"))
 
     @staticmethod
-    def _type_out(text, app, method, shots=(), released=None):
-        """The dictation, then the paths of the window pictures for a
-        terminal, each pasted on its own after a space: pasted alone, a path
-        is a dragged-in file, and Claude Code attaches the picture."""
-        core.type_text(text, app, method)
+    def _type_out(text, method, released=None):
+        core.type_text(text, "", method)
         if released is not None:
             core.log.info("text out %.2fs after the take ended", core.sent_at - released)
-        for i, path in enumerate(shots):
-            if i or not text[-1:].isspace():
-                core.type_text(" ", app, "type")
-            core.paste_alone(path, app)
 
     def on_notify(self, msg, urgency, timeout_ms):
         if not self.tray:
@@ -3805,9 +1682,6 @@ class MainWindow(QMainWindow):
             "paste-last": lambda: self.paste_last(refocus=True),
             "copy-last": self.copy_last,
             "history": self.open_history,
-            "conversations": lambda: self.open_history("conversations"),
-            "check-update": lambda: self.check_for_update(by_user=True),
-            "update": self.install_update,
         }
         action = actions.get(command)
         if action is None:
@@ -3845,18 +1719,6 @@ SHOW_SERVER = "brepper-dictate-show"
 KRAKE_FLAG = "--krake"
 KRAKE_SERVICE = "murmel.service"
 KRAKE_RESTART_CODE = 75        # the service restarts Murmel on this exit code
-
-
-def write_krake_status(update):
-    """What Krake's Murmel menu shows besides the fixed items."""
-    if not core.IS_LINUX:
-        return
-    path = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "dictate" / "krake.json"
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"update": update.version if update is not None else None}))
-    except OSError as e:
-        core.log.warning("krake status not written: %s", e)
 
 
 def krake_state():
@@ -3952,12 +1814,8 @@ def acquire_single_instance_lock():
     lock_path = core.CONFIG_DIR / "dictate.lock"
     fd = open(lock_path, "w")
     try:
-        if core.IS_WINDOWS:
-            import msvcrt
-            msvcrt.locking(fd.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        import fcntl
+        fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         fd.close()
         return False
@@ -3994,21 +1852,10 @@ def main():
     # otherwise never yields to Python's SIGINT handler.
     import signal
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    if core.IS_WINDOWS:
-        # Without its own ID the taskbar files Dictate under pythonw.exe and
-        # shows the Python icon.
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("winidi.Dictate")
     app = QApplication(sys.argv)
     app.setApplicationName("Dictate")
-    core.pin_mac_keyboard_layout()
-    if not core.mac_may_send_keys():
-        # macOS: the system's own request to allow typing (Accessibility);
-        # without it no dictation could arrive anywhere.
-        core.mac_may_send_keys(ask=True)
     theme.apply(app)
     app.setWindowIcon(make_app_icon())
-    app.aboutToQuit.connect(polish.stop_server)
     i18n.set_language(core.load_config().get("ui_language", "auto"))
     install_qt_translation()
     krake = krake_state()

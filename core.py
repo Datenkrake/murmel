@@ -17,8 +17,6 @@ from pathlib import Path
 import numpy as np
 import requests
 
-IS_WINDOWS = os.name == "nt"
-IS_MACOS = sys.platform == "darwin"
 IS_LINUX = sys.platform.startswith("linux")
 
 # The name people see: window titles, the tray, notifications, the installers.
@@ -92,18 +90,9 @@ DEFAULT_MODEL    = PROVIDERS[DEFAULT_PROVIDER]["default_model"]
 GROQ_URL         = PROVIDERS["groq"]["url"]
 GROQ_MODELS_URL  = PROVIDERS["groq"]["models_url"]
 
-if IS_WINDOWS:
-    # Settings roam with the profile; logs, failed clips and the model stay
-    # on this machine.
-    _roaming = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
-    _local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    CONFIG_DIR = _roaming / "Dictate"
-    STATE_DIR = _local / "Dictate"
-    DATA_DIR = _local / "Dictate"
-else:
-    CONFIG_DIR = Path.home() / ".config" / "dictate"
-    STATE_DIR = Path.home() / ".local" / "state" / "dictate"
-    DATA_DIR = Path.home() / ".local" / "share" / "dictate"
+CONFIG_DIR = Path.home() / ".config" / "dictate"
+STATE_DIR = Path.home() / ".local" / "state" / "dictate"
+DATA_DIR = Path.home() / ".local" / "share" / "dictate"
 CONFIG_PATH = CONFIG_DIR / "config.json"
 LOG_PATH = STATE_DIR / "dictate.log"
 
@@ -120,37 +109,6 @@ def setup_logging():
     # DICTATE_DEBUG=1 adds debug lines, e.g. the window context read at each
     # hotkey press (program, title, length of the marked text).
     log.setLevel(logging.DEBUG if os.environ.get("DICTATE_DEBUG") == "1" else logging.INFO)
-
-def pin_mac_keyboard_layout():
-    """macOS 14 and later let a program ask for the keyboard layout
-    (TISCopyCurrentKeyboardInputSource and friends) only on the main thread
-    and end it on the spot otherwise. pynput asks in its listener's thread and
-    whenever a typing Controller is made (in a worker), so Brepper crashed
-    right after the welcome window. Here the layout is read once on the main
-    thread and pynput gets that answer instead of asking again. Call it again
-    on the main thread to take a changed layout. True when pinned."""
-    if not IS_MACOS or threading.current_thread() is not threading.main_thread():
-        return False
-    try:
-        import contextlib
-        from pynput._util import darwin as util_darwin
-        from pynput.keyboard import _darwin as keyboard_darwin
-        original = getattr(util_darwin, "_brepper_keycode_context", None) or util_darwin.keycode_context
-        util_darwin._brepper_keycode_context = original
-        with original() as context:
-            pinned = context
-
-        @contextlib.contextmanager
-        def pinned_context():
-            yield pinned
-
-        util_darwin.keycode_context = pinned_context        # get_unicode_to_keycode_map (Controller)
-        keyboard_darwin.keycode_context = pinned_context    # Listener._run
-        return True
-    except Exception:
-        log.exception("could not pin the keyboard layout for pynput")
-        return False
-
 
 # Sentinel for the Copilot key, like the ("mouse", ...) tuples below: it has
 # no pynput equivalent and only the evdev listener can deliver it.
@@ -224,42 +182,10 @@ DEFAULT_CONFIG = {
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
     "ui_language":           "auto",   # auto (system) | en | de
     # Names and terms, one per line. Cloud providers get them as the Whisper
-    # prompt, the polish model as its word list; "Wrong -> Right" lines are
-    # replaced in every transcript, also offline (see parse_vocabulary).
+    # prompt; "Wrong -> Right" lines are replaced in every transcript, also
+    # offline (see parse_vocabulary).
     "vocabulary":            "",
-    # Optional polishing of the transcript through a local Gemma 4 model
-    # (see polish.py). Off by default; nothing is downloaded until the user
-    # asks for it in Settings.
-    "polish_enabled":        False,
-    "polish_backend":        "builtin", # builtin (Dictate's own llama-server) | external (a server already running)
-    "polish_external_url":   "http://127.0.0.1:11434/v1",  # OpenAI-compatible base URL (Ollama default)
-    "polish_external_model": "",       # model name the external server expects, e.g. "gemma4:e2b"
-    "polish_external_key":   "",       # API key, if the server wants one
-    "polish_model":          "gemma4-e2b-q4",
-    "polish_device":         "auto",   # auto | cuda | vulkan | cpu
-    "polish_threads":        4,        # CPU threads for llama-server
-    "polish_timeout":        8.0,      # seconds; after that the raw text is typed
-    "polish_style":          "",       # the user's own texts as a style sample
-    "polish_signature":      "",       # added word for word to modes with {signature}; "" -> none
-    "polish_default_instructions": "", # "" -> polish.DEFAULT_INSTRUCTIONS
-    "polish_profiles":       None,     # None -> polish.DEFAULT_PROFILES
-    "polish_modes":          None,     # pie-menu modes; None -> pie.DEFAULT_MODES, [] -> no pie
-    "pie_slots":             None,     # ids on the places of the circle (pie.slot_ids); None -> every mode
-    # Ask your bot (bot.py): any OpenAI-compatible chat API. Empty URL = no bot.
-    "bot_url":               "",       # base URL, usually ending in /v1
-    "bot_key":               "",       # API key, if the service wants one
-    "bot_model":             "",       # model or agent name; empty if the service has one
-    "bot_send_context":      True,     # send program, window title and marked text with the question
-    "bot_send_screenshot":   False,    # also a picture of that window (read by a model that sees images)
-    "bot_reasoning":         "none",   # thinking before the answer: "" service default, none, low, medium, high
-    "claude_code_effort":    "",       # Claude's thinking unless picked on the circle: "" Claude Code's own, low … max
-    "pi_thinking":           "",       # Pi's thinking unless picked on the circle: "" Pi's own, none … high
-    # One-click updates (updater.py, docs/updates.md).
-    "update_feed":           "",       # feed folder; "" = https://brepper.com/download/; file:///... for a local dev feed
-    "update_last_check":     0,        # time of the last successful look into the feed
-    "update_announced":      "",       # the version the notification already told about
     "tray_hint_shown":       False,    # the "keeps running in the background" notice came once
-    "circle_hint_shown":     False,    # the "the circle needs written text" notice came once
     # Local history of the dictations (history.py): days to keep them,
     # 0 = store nothing, -1 = keep everything.
     "history_days":          30,
@@ -340,24 +266,6 @@ def load_config():
     return cfg
 
 
-def kill_tree(proc) -> None:
-    """Ends a program started with subprocess, and the programs it started.
-    On Windows `claude` and `pi` are often .cmd files: killing the cmd.exe
-    alone would leave node running."""
-    if proc is None or proc.poll() is not None:
-        return
-    if IS_WINDOWS:
-        try:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except (OSError, subprocess.SubprocessError):
-            pass
-    try:
-        proc.kill()
-    except OSError:
-        pass
-
-
 def save_config(cfg):
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     CONFIG_PATH.write_text(json.dumps(cfg, indent=2))
@@ -367,24 +275,7 @@ def save_config(cfg):
         pass
 
 
-_notifier = None
-
-
-def set_notifier(fn):
-    """Route notify() through fn(msg, urgency, timeout_ms) instead of
-    notify-send. The GUI registers its tray icon here on Windows and macOS,
-    where there is no notify-send. fn is called from worker threads."""
-    global _notifier
-    _notifier = fn
-
-
 def notify(msg, urgency="normal", timeout_ms=1500):
-    if _notifier is not None:
-        try:
-            _notifier(msg, urgency, timeout_ms)
-        except Exception:
-            log.exception("notifier failed")
-        return
     # Desktops (Cinnamon, GNOME, KDE) keep a "critical" notification on
     # screen until it is clicked away and ignore the timeout. Every message
     # here is meant to vanish on its own, so an error goes out as a normal
@@ -407,16 +298,10 @@ def notify(msg, urgency="normal", timeout_ms=1500):
 #            one per character, so long dictations arrive at once, also in
 #            terminals that handle each fake key press on its own (issue #14).
 #   type   — one key press per character (xdotool / ydotool / pynput).
-# Pasting is possible on Windows, macOS and X11; elsewhere (Wayland) the text
-# is typed and the user is told once.
+# Pasting is possible on X11; elsewhere (Wayland) the text is typed and the
+# user is told once.
 
 OUTPUT_METHODS = ("paste", "type")
-
-# Windows: keep real keystrokes in terminals. They handle them reliably, and a
-# paste there can raise a multi-line warning or end up collapsed by the
-# shell's input line.
-WINDOWS_TERMINALS = {"windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh",
-                     "wezterm-gui", "alacritty", "mintty", "putty"}
 
 # X11: the paste shortcut depends on the window. Terminals take Ctrl+Shift+V,
 # xterm and its relatives Shift+Insert, everything else Ctrl+V. Matched
@@ -442,15 +327,6 @@ class PasteUnavailable(Exception):
     """Pasting cannot work here (no X11, no clipboard tool); typing is the fallback."""
 
 
-def is_terminal(app_name: str) -> bool:
-    """Is a program with this name (wm.WMInfo.app_name) a terminal?"""
-    name = (app_name or "").lower().removesuffix(".exe")
-    if not name:
-        return False
-    return (name in WINDOWS_TERMINALS or name in X11_SHIFT_INSERT
-            or any(t in name for t in X11_TERMINALS))
-
-
 def paste_shortcut(window_class):
     """xdotool key name for the shortcut that pastes into a window with this
     WM_CLASS (its names separated by spaces)."""
@@ -474,6 +350,16 @@ def _x11_window_class():
     except (OSError, subprocess.SubprocessError):
         return ""
     return " ".join(re.findall(r'"([^"]*)"', out))
+
+
+def active_window():
+    """(program, window title) of the focused X11 window, or ("", "")."""
+    try:
+        out = subprocess.run(["xdotool", "getactivewindow", "getwindowclassname", "getwindowname"],
+                             capture_output=True, text=True, timeout=3).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return "", ""
+    return (out[0].lower() if out else ""), (out[1] if len(out) > 1 else "")
 
 
 def _x11_clipboard_commands():
@@ -540,92 +426,12 @@ def paste_x11(text):
                 log.warning("could not restore the previous clipboard text")
 
 
-def mac_may_send_keys(ask=False) -> bool:
-    """macOS: whether this app may press keys in other programs (System
-    Settings > Privacy & Security > Accessibility). Without that macOS drops
-    every key press without a word, so nothing would arrive. ask: show the
-    system's request to allow it. True elsewhere."""
-    if not IS_MACOS:
-        return True
-    try:
-        import HIServices      # comes with pynput's macOS part
-        if ask:
-            return bool(HIServices.AXIsProcessTrustedWithOptions({HIServices.kAXTrustedCheckOptionPrompt: True}))
-        return bool(HIServices.AXIsProcessTrusted())
-    except Exception:  # noqa: BLE001 — then the key presses are simply tried
-        log.exception("accessibility check failed")
-        return True
-
-
 _MAC_UTF8 = {"LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8"}   # pbcopy reads bytes by the locale
-
-
-def mac_set_clipboard(data: bytes):
-    subprocess.run(["pbcopy"], input=data, check=True, timeout=2, env={**os.environ, **_MAC_UTF8})
-
-
-def paste_mac(text):
-    """macOS: text onto the clipboard, Cmd+V, the previous clipboard text back.
-    True when the shortcut was sent; PasteUnavailable when the clipboard
-    could not be written (nothing was sent)."""
-    try:
-        previous = subprocess.run(["pbpaste"], capture_output=True, timeout=2,
-                                  env={**os.environ, **_MAC_UTF8}).stdout
-    except (OSError, subprocess.SubprocessError):
-        previous = b""
-    try:
-        mac_set_clipboard(text.encode())
-    except (OSError, subprocess.SubprocessError) as e:
-        raise PasteUnavailable(f"could not write the clipboard: {e}") from e
-    try:
-        c = keyboard.Controller()
-        with c.pressed(keyboard.Key.cmd):
-            c.press("v")
-            c.release("v")
-        _mark_sent()
-        time.sleep(PASTE_SETTLE_S)   # the program reads the clipboard after the key press
-        return True
-    except Exception as e:  # noqa: BLE001
-        log.error("paste key press failed: %s", e)
-        notify(tr("Pasting failed ({err})", err=e), urgency="critical", timeout_ms=5000)
-        return False
-    finally:
-        # Only text can be put back; if the clipboard held something else, the dictation stays on it.
-        if previous:
-            try:
-                mac_set_clipboard(previous)
-            except (OSError, subprocess.SubprocessError):
-                log.warning("could not restore the previous clipboard text")
-
-
-def _mac_keys_refused(text) -> bool:
-    """macOS without the Accessibility permission: the text goes onto the
-    clipboard, the person is told how to allow typing. True then."""
-    if mac_may_send_keys():
-        return False
-    try:
-        mac_set_clipboard(text.encode())
-        where = tr("The text is on the clipboard: Cmd+V pastes it.")
-    except (OSError, subprocess.SubprocessError):
-        where = tr("The text is in the Murmel window.")
-    log.warning("macOS refuses key presses: Accessibility is not allowed for this app")
-    notify(tr("macOS does not let Murmel type yet. Allow it under System Settings > Privacy & "
-              "Security > Accessibility, then restart Murmel.") + " " + where,
-           urgency="critical", timeout_ms=12000)
-    return True
 
 
 def _paste(text, app):
     """Paste on the platforms that can. True when the text was pasted, False
     when the paste was tried and failed; raises PasteUnavailable otherwise."""
-    if IS_WINDOWS:
-        if app and app.lower() in WINDOWS_TERMINALS:
-            raise PasteUnavailable("terminal, typing keeps the line intact")
-        import winclip
-        winclip.paste(text)
-        return True
-    if IS_MACOS:
-        return paste_mac(text)
     if IS_LINUX:
         return paste_x11(text)
     raise PasteUnavailable("no clipboard paste on this platform")
@@ -633,17 +439,6 @@ def _paste(text, app):
 
 def _type_keys(text):
     """One key press per character. True when the tool reported success."""
-    if IS_WINDOWS or IS_MACOS:
-        # No xdotool or ydotool here; pynput types through the OS input API
-        # (SendInput with Unicode on Windows), so umlauts and any layout come
-        # out right.
-        try:
-            keyboard.Controller().type(text)
-            return True
-        except Exception as e:
-            log.exception("typing failed")
-            notify(tr("Typing failed ({err})", err=e), urgency="critical", timeout_ms=5000)
-            return False
     # xdotool respects the active XKB layout (correct German umlauts, no y/z
     # swap on QWERTZ). Prefer it on X11 where it actually works. On Wayland,
     # native windows ignore XTEST. wtype speaks the virtual-keyboard protocol
@@ -735,8 +530,6 @@ def type_text(text, app="", method="paste"):
     with _output_lock:
         t0 = time.monotonic()
         used, ok = "type", None
-        if IS_MACOS and _mac_keys_refused(text):
-            return False
         if method == "type" and IS_LINUX and keys_lack(text, keyboard_layout()):
             method = "paste"        # letters the keyboard lacks: typed, they would vanish
             log.info("letters the keyboard lacks: pasting this text instead of typing it")
@@ -746,8 +539,7 @@ def type_text(text, app="", method="paste"):
                 used = "paste"
             except PasteUnavailable as e:
                 log.info("paste not possible, typing instead: %s", e)
-                # Windows terminals are a deliberate choice, not something to tell about.
-                if not _paste_fallback_told and not IS_WINDOWS:
+                if not _paste_fallback_told:
                     _paste_fallback_told = True
                     notify(tr("Pasting is not possible here ({err}); typing the text instead", err=e),
                            urgency="normal", timeout_ms=6000)
@@ -756,32 +548,9 @@ def type_text(text, app="", method="paste"):
         if ok is None:
             ok = _type_keys(text)
             _mark_sent()
-        elif IS_WINDOWS:
-            _mark_sent()
         log.info("output via %s: %d chars in %.2fs, %s%s", used, len(text), time.monotonic() - t0,
                  "ok" if ok else "failed", f" ({app})" if app else "")
         return ok
-
-
-def paste_alone(text, app=""):
-    """Paste text as a paste of its own, also where type_text would type
-    (a Windows terminal): a terminal program takes a pasted file path as a
-    dragged-in file, and Claude Code attaches a picture so. Typed where no
-    paste is possible. True when it arrived as far as we can tell."""
-    with _output_lock:
-        try:
-            if IS_WINDOWS:
-                import winclip
-                winclip.paste(text)
-                return True
-            if IS_MACOS:
-                return False if _mac_keys_refused(text) else paste_mac(text)
-            if IS_LINUX:
-                return paste_x11(text)
-            raise PasteUnavailable("no clipboard paste on this platform")
-        except Exception as e:      # noqa: BLE001 — typed then, the path still arrives
-            log.info("pasting a file path not possible (%s), typing it", e)
-            return _type_keys(text)
 
 
 PREROLL_SECONDS = 0.5   # audio from just before the hotkey press that starts a take
