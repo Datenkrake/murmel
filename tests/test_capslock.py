@@ -1,75 +1,41 @@
 import capslock
 
 
-class FakeGsettings:
-    def __init__(self, options=None, fail=False):
-        self.options = list(options or [])
-        self.fail = fail
-        self.sets = []
+class FakeState(capslock.CapsLockState):
+    """Caps Lock in memory; a press flips it unless the press does not work."""
 
-    def get(self):
-        if self.fail:
-            raise RuntimeError("no schema")
-        return list(self.options)
+    def __init__(self, on=False, press_works=True):
+        self.on = on
+        self.press_works = press_works
+        self.presses = 0
 
-    def set(self, options):
-        self.options = list(options)
-        self.sets.append(list(options))
+    def is_on(self):
+        return self.on
 
-
-class FakeCaps:
-    def __init__(self, off_ok=True):
-        self.off_ok = off_ok
-        self.calls = 0
-
-    def turn_off(self):
-        self.calls += 1
-        return self.off_ok
+    def _press_and_check(self, cmd, on):
+        self.presses += 1
+        if self.press_works:
+            self.on = not self.on
+        return self.on == on
 
 
-def test_parse_and_format_options():
-    assert capslock.parse_options("@as []") == []
-    assert capslock.parse_options("['caps:none', 'grp:alt_shift_toggle']") == ["caps:none", "grp:alt_shift_toggle"]
-    assert capslock.format_options(["a", "b"]) == "['a', 'b']"
-    assert capslock.format_options([]) == "[]"
+def test_sync_leaves_a_matching_state_alone(monkeypatch):
+    monkeypatch.setattr(capslock.shutil, "which", lambda name: "/usr/bin/" + name)
+    for on in (True, False):
+        s = FakeState(on=on)
+        assert capslock.sync(on, caps=s) and s.presses == 0
 
 
-def test_apply_adds_option_and_takes_ownership():
-    g = FakeGsettings(["grp:alt_shift_toggle"])
-    managed, msg = capslock.apply(True, False, backend=g, caps=FakeCaps())
-    assert (managed, msg) == (True, "")
-    assert g.options == ["grp:alt_shift_toggle", "caps:none"]
+def test_sync_presses_once_to_match_the_recording(monkeypatch):
+    monkeypatch.setattr(capslock.shutil, "which", lambda name: "/usr/bin/" + name)
+    s = FakeState(on=True)                 # Esc ended the take: Caps Lock is still on
+    assert capslock.sync(False, caps=s) and (s.on, s.presses) == (False, 1)
+    s = FakeState(on=False)                # Caps Lock was on before the first press
+    assert capslock.sync(True, caps=s) and (s.on, s.presses) == (True, 1)
 
 
-def test_apply_leaves_a_user_setting_alone():
-    g = FakeGsettings(["caps:none"])
-    assert capslock.apply(True, False, backend=g, caps=FakeCaps()) == (False, "")
-    assert g.sets == []
-    # ... and never removes what it did not add
-    assert capslock.apply(False, False, backend=g) == (False, "")
-    assert g.options == ["caps:none"]
-
-
-def test_apply_removes_only_its_own_option():
-    g = FakeGsettings(["caps:none", "grp:win_space_toggle"])
-    assert capslock.apply(False, True, backend=g) == (False, "")
-    assert g.options == ["grp:win_space_toggle"]
-
-
-def test_apply_refuses_when_caps_lock_stays_on():
-    g = FakeGsettings([])
-    managed, msg = capslock.apply(True, False, backend=g, caps=FakeCaps(off_ok=False))
-    assert managed is False
-    assert "could not be switched off" in msg
-    assert g.sets == []
-
-
-def test_apply_reports_backend_errors():
-    managed, msg = capslock.apply(True, True, backend=FakeGsettings(fail=True), caps=FakeCaps())
-    assert managed is True          # ownership is not forgotten over an error
-    assert msg.startswith("Could not change the Caps Lock setting")
-
-
-def test_is_available_with_backend():
-    assert capslock.is_available(FakeGsettings([])) is True
-    assert capslock.is_available(FakeGsettings(fail=True)) is False
+def test_sync_reports_a_press_that_does_not_work(monkeypatch):
+    monkeypatch.setattr(capslock.shutil, "which", lambda name: None)      # no xdotool, no ydotool
+    assert capslock.sync(False, caps=FakeState(on=True)) is False
+    monkeypatch.setattr(capslock.shutil, "which", lambda name: "/usr/bin/" + name)
+    assert capslock.sync(False, caps=FakeState(on=True, press_works=False)) is False

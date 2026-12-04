@@ -67,6 +67,8 @@ MODIFIER_KEYS = ("ctrl", "ctrl_l", "ctrl_r", "alt", "alt_l", "alt_r", "shift", "
 # keep working as hotkeys.)
 TOLERATED_KEYS = frozenset(core.KEY_MAP["super"]) | frozenset(core.KEY_MAP["shift"])
 
+CAPS_SETTLE_S = 0.15  # wait before reading Caps Lock after a change
+
 SILENT_PEAK = 300    # out of 32768; below this a recording is silence, speech is in the thousands
 TOO_SHORT_S = 0.5    # a recording shorter than this cannot hold a word
 
@@ -312,8 +314,8 @@ def jpeg_of(image, max_side=1600, quality=80) -> bytes:
 
 
 class Bridge(QObject):
-    hotkey_press = pyqtSignal()
-    hotkey_release = pyqtSignal()
+    hotkey_press = pyqtSignal(bool)         # True: Caps Lock, which always toggles
+    hotkey_release = pyqtSignal(bool)
     other_press = pyqtSignal()
     click = pyqtSignal()                     # the left button while the circle is open
     add_window = pyqtSignal()                # the middle button while the circle is open
@@ -322,7 +324,6 @@ class Bridge(QObject):
     mode_changed = pyqtSignal(object)         # pie segment index or None
     error = pyqtSignal(str)
     notify = pyqtSignal(str, str, int)   # msg, urgency, timeout_ms
-    capslock_done = pyqtSignal(bool, str)   # managed flag, message: result of the worker thread
     cancel = pyqtSignal()                   # Esc during a recording
     paste_last = pyqtSignal()
     copy_last = pyqtSignal()
@@ -445,7 +446,7 @@ class SettingsDialog(QDialog):
         self._pl_done.connect(self._on_polish_download_done)
         self.refresh_model_box(self.cfg.get("model", core.DEFAULT_MODEL))
         self.on_provider_changed()
-        self._update_capslock_row()
+        self._update_extra_key_rows()
         self._refresh_polish_status()
 
     # ------------------------------------------------------------------ guided set-up
@@ -568,34 +569,24 @@ class SettingsDialog(QDialog):
         i = self.key_box.findData(cfg.get("key", core.DEFAULT_CONFIG["key"]))
         self.key_box.setCurrentIndex(max(i, 0))
         self.form.addRow(tr("Hotkey:"), self.key_box)
-        # A second key that does the same, for a key only some keyboards have.
-        self.key2_box = QComboBox()
-        self.key2_box.addItem(tr("None"), "")
-        for k in core.KEY_MAP:
-            if not core.IS_LINUX and k in core.EVDEV_ONLY_KEYS:
-                continue
-            self.key2_box.addItem(k.upper().replace("_", " "), k)
-        self.key2_box.setCurrentIndex(max(self.key2_box.findData(cfg.get("key2") or ""), 0))
-        self.key2_box.setToolTip(tr("A second hotkey that works just like the first, for example the\n"
-                                    "microphone key of a Keychron keyboard (MIC KEY)."))
-        self.form.addRow(tr("Also with:"), self.key2_box)
+        # More keys that do the same, for keys only some keyboards have. A
+        # further field shows once the one before it holds a key.
+        extra = [k for k in (cfg.get("extra_keys") or []) if k in core.KEY_MAP]
+        self.extra_key_boxes = []
+        for i in range(core.MAX_HOTKEYS - 1):
+            box = QComboBox()
+            box.addItem(tr("None"), "")
+            for k in core.KEY_MAP:
+                if not core.IS_LINUX and k in core.EVDEV_ONLY_KEYS:
+                    continue
+                box.addItem(k.upper().replace("_", " "), k)
+            box.setCurrentIndex(max(box.findData(extra[i] if i < len(extra) else ""), 0))
+            box.setToolTip(tr("Another hotkey that works just like the first, for example the\n"
+                              "microphone key of a Keychron keyboard (MIC KEY)."))
+            box.currentIndexChanged.connect(self._update_extra_key_rows)
+            self.form.addRow(tr("Also with:"), box)
+            self.extra_key_boxes.append(box)
 
-        # Only offered with Caps Lock as hotkey: otherwise every press would
-        # also toggle Caps Lock and the typed text would come out in capitals.
-        self.capslock_box = QCheckBox(tr("Disable the Caps Lock function (use the key only for dictation)"))
-        self.capslock_box.setChecked(bool(cfg.get("disable_capslock", True)))
-        if capslock.is_available():
-            self.capslock_box.setToolTip(tr(
-                "While Dictate runs, the Caps Lock function is switched off in the desktop\n"
-                "(GNOME keyboard option caps:none), after turning Caps Lock itself off so it\n"
-                "cannot stay on. Only with direct access to the input devices (group 'input');\n"
-                "until then Caps Lock keeps working. Closing Dictate gives the function back."
-            ))
-        else:
-            self.capslock_box.setEnabled(False)
-            self.capslock_box.setToolTip(tr("Needs GNOME (the gsettings tool) to change the desktop setting."))
-        self.form.addRow("", self.capslock_box)
-        self.key_box.currentIndexChanged.connect(self._update_capslock_row)
 
         self.mode_box = QComboBox()
         self.mode_box.addItem(tr("Push-to-talk (hold key)"), "ptt")
@@ -820,8 +811,19 @@ class SettingsDialog(QDialog):
         label.setStyleSheet(theme.caption_css())
         return label
 
-    def _update_capslock_row(self):
-        self._show(self.capslock_box, self.key_box.currentData() == "caps_lock")
+    def _chosen_hotkeys(self):
+        """The hotkeys chosen in the dialog, main one first, as core.hotkeys gives them."""
+        return core.hotkeys({"key": self.key_box.currentData(),
+                             "extra_keys": [b.currentData() for b in self.extra_key_boxes]})
+
+    def _update_extra_key_rows(self):
+        """The fields for more hotkeys: every one that holds a key, and one empty one after them."""
+        show_next = True
+        for box in self.extra_key_boxes:
+            has_key = bool(box.currentData())
+            self._show(box, has_key or show_next)
+            show_next = has_key
+
 
     @staticmethod
     def _key_choice(current):
@@ -1500,7 +1502,6 @@ class SettingsDialog(QDialog):
         pid = self.provider_box.currentData()
         if pid in self._keys:
             self._keys[pid] = self.api_key_edit.text().strip()
-        hotkey = self.key_box.currentData()
         # The dictation hotkey wins; the same key cannot do two things.
         paste_key = self.paste_key_box.currentData()
         copy_key = self.copy_key_box.currentData()
@@ -1513,9 +1514,9 @@ class SettingsDialog(QDialog):
             self._switch_polish_on()
             pc["polish_enabled"] = self.pl_enabled.isChecked()
         return {
-            "key2":                  "" if self.key2_box.currentData() == hotkey else self.key2_box.currentData(),
-            "paste_last_key":        "" if paste_key in (hotkey, self.key2_box.currentData()) else paste_key,
-            "copy_last_key":         "" if copy_key in (hotkey, self.key2_box.currentData(), paste_key) else copy_key,
+            "extra_keys":            self._chosen_hotkeys()[1:],
+            "paste_last_key":        "" if paste_key in self._chosen_hotkeys() else paste_key,
+            "copy_last_key":         "" if copy_key in self._chosen_hotkeys() + [paste_key] else copy_key,
             "history_days":          int(self.history_box.currentData()),
             "update_feed":           self.update_feed_edit.text().strip(),
             "provider":              pid,
@@ -1523,7 +1524,6 @@ class SettingsDialog(QDialog):
             "openai_api_key":        self._keys.get("openai", ""),
             "mode":                  self.mode_box.currentData(),
             "key":                   self.key_box.currentData(),
-            "disable_capslock":      self.capslock_box.isChecked(),
             "model":                 self.model_box.currentData(),
             "threshold":             float(self.threshold_box.value()),
             "vocabulary":            self.vocab_edit.toPlainText().strip(),
@@ -2054,12 +2054,13 @@ class MainWindow(QMainWindow):
         self.bridge.mode_changed.connect(self.on_mode_changed)
         self.bridge.error.connect(self.on_error)
         self.bridge.notify.connect(self.on_notify)
-        self.bridge.capslock_done.connect(self._on_capslock_done)
         self.bridge.cancel.connect(self.cancel_recording)
         self.bridge.paste_last.connect(lambda: self.paste_last())
         self.bridge.copy_last.connect(lambda: self.copy_last())
         self.bridge.history_changed.connect(self._on_history_changed)
-        self._capslock_lock = threading.Lock()   # one desktop change at a time
+        self._caps_lock = threading.Lock()       # Caps Lock follows the recording (capslock.py)
+        self._caps_want = False
+        self._caps_busy = False
         self.focus = ForeignFocus(self)
         self._history_win = None
         self.last_text = ""
@@ -2102,6 +2103,8 @@ class MainWindow(QMainWindow):
         self.key_held = False
         self.combo = False
         self.recording_active = False
+        self._session_toggle = False     # the running recording stops with the next press
+        self._press_toggle = False       # the key now held started or stopped a toggle session
         self.listener = None
         self._target_keys = set()
         self._last_other = None
@@ -2252,9 +2255,6 @@ class MainWindow(QMainWindow):
         self.set_status("ready", tr("Ready"))
         self.update_info()
         self.start_listener()
-        # Caps Lock gets its function back when Dictate closes (a killed
-        # process skips this; the next start repairs it).
-        QApplication.instance().aboutToQuit.connect(self._release_capslock)
         self._preload_local_if_needed()
         self._start_polish_if_needed()
 
@@ -2295,68 +2295,6 @@ class MainWindow(QMainWindow):
         method = "type" if self.type_radio.isChecked() else "paste"
         if method != self.cfg.get("output_method"):
             self.cfg["output_method"] = method
-            core.save_config(self.cfg)
-
-    # ------------------------------------------------------------------ caps lock
-    def _listener_is_evdev(self):
-        try:
-            import evdev_listener
-        except Exception:
-            return False
-        return isinstance(self.listener, evdev_listener.Listener)
-
-    def _apply_capslock_setting(self):
-        """Caps Lock as hotkey with "disable" ticked: switch its function off in
-        the desktop, but only while the evdev listener reads the raw key.
-        Under the pynput fallback the hotkey would stop working altogether, so
-        Caps Lock is left alone and the user told to log out and in.
-
-        gsettings, xset and xdotool can hang, so the work runs on a worker
-        thread; the result comes back through a signal."""
-        wanted = self.cfg.get("key") == "caps_lock" and bool(self.cfg.get("disable_capslock", True))
-        if not wanted and not self.cfg.get("capslock_managed"):
-            return
-        evdev_active = self._listener_is_evdev()
-        notice = ""
-        if wanted and not evdev_active:
-            core.log.info("caps lock function kept: the listener has no direct access to the input devices")
-            notice = tr("Caps Lock keeps its function until Dictate can read the input devices (log out and in again)")
-        threading.Thread(target=self._capslock_worker, args=(wanted and evdev_active, notice),
-                         daemon=True).start()
-
-    def _capslock_worker(self, wanted, notice):
-        with self._capslock_lock:
-            try:
-                managed, message = capslock.apply(wanted, bool(self.cfg.get("capslock_managed")))
-            except Exception as e:
-                core.log.exception("caps lock handling failed")
-                managed, message = bool(self.cfg.get("capslock_managed")), f"Caps Lock: {e}"
-        self.bridge.capslock_done.emit(managed, message or notice)
-
-    def _on_capslock_done(self, managed, message):
-        if message:
-            core.log.warning(message)
-            threading.Thread(target=core.notify, args=(message, "normal", 6000), daemon=True).start()
-        if managed != bool(self.cfg.get("capslock_managed")):
-            self.cfg["capslock_managed"] = managed
-            core.save_config(self.cfg)
-
-    def _release_capslock(self):
-        """Give the Caps Lock function back if this app switched it off. Runs
-        while the app closes, so it stays synchronous, with short timeouts."""
-        if not self.cfg.get("capslock_managed"):
-            return
-        got_lock = self._capslock_lock.acquire(timeout=capslock.QUIT_TIMEOUT_S)
-        try:
-            managed, message = capslock.apply(False, True,
-                                              backend=capslock.Gsettings(timeout=capslock.QUIT_TIMEOUT_S))
-        finally:
-            if got_lock:
-                self._capslock_lock.release()
-        if message:
-            core.log.warning(message)
-        if not managed:
-            self.cfg["capslock_managed"] = False
             core.save_config(self.cfg)
 
     def _start_polish_if_needed(self):
@@ -2426,7 +2364,7 @@ class MainWindow(QMainWindow):
         # The parts of the line, set apart by dots instead of runs of spaces.
         self.info_label.setText(re.sub(r"\s{3,}", INFO_SEPARATOR, tr(
             "Mode: {mode}     Hotkey: {key}     Model: {model}{thr}{pol}",
-            mode=mode_name, key=" / ".join(k.upper().replace("_", " ") for k in (self.cfg["key"], self.cfg.get("key2")) if k), model=self.cfg["model"], thr=thr_str, pol=pol,
+            mode=mode_name, key=" / ".join(k.upper().replace("_", " ") for k in core.hotkeys(self.cfg)), model=self.cfg["model"], thr=thr_str, pol=pol,
         )).strip(" ·"))
 
     def retranslate(self):
@@ -2507,10 +2445,11 @@ class MainWindow(QMainWindow):
         self._start_polish_if_needed()
 
     def start_listener(self):
-        keys = set(core.KEY_MAP.get(self.cfg["key"], ())) | set(core.KEY_MAP.get(self.cfg.get("key2") or "", ()))
+        keys = set().union(*(core.KEY_MAP[k] for k in core.hotkeys(self.cfg)))
         if not keys:
             return
         self._target_keys = keys
+        caps_keys = core.KEY_MAP["caps_lock"] if "caps_lock" in core.hotkeys(self.cfg) else set()
         paste_keys = core.KEY_MAP.get(self.cfg.get("paste_last_key") or "", set())
         copy_keys = core.KEY_MAP.get(self.cfg.get("copy_last_key") or "", set())
 
@@ -2522,7 +2461,7 @@ class MainWindow(QMainWindow):
                 what = route_key(k, self._target_keys, self.recorder.recording, self.tracker.active,
                                  paste_keys, copy_keys)
                 if what == "hotkey":
-                    self.bridge.hotkey_press.emit()
+                    self.bridge.hotkey_press.emit(k in caps_keys)
                 elif what == "cancel":
                     self.bridge.cancel.emit()
                 elif what == "tolerated":
@@ -2549,7 +2488,7 @@ class MainWindow(QMainWindow):
                 return
             try:
                 if k in self._target_keys:
-                    self.bridge.hotkey_release.emit()
+                    self.bridge.hotkey_release.emit(k in caps_keys)
             except Exception:
                 pass
 
@@ -2561,7 +2500,6 @@ class MainWindow(QMainWindow):
 
         self.listener = _make_listener(on_press, on_release, on_move,
                                        swallow_esc=lambda: self.recorder.recording)
-        self._apply_capslock_setting()
 
     def restart_listener(self):
         if self.listener:
@@ -2572,13 +2510,17 @@ class MainWindow(QMainWindow):
         self.recording_active = False
         self.start_listener()
 
-    def on_press(self):
+    def on_press(self, toggle_key=False):
+        """toggle_key: Caps Lock, which toggles also when the mode is push-to-talk."""
         if self.key_held:
             return
         self.key_held = True
         self.combo = False
         self.press_time = time.monotonic()
-        if self.cfg["mode"] == "ptt" or not self.recording_active:
+        stopping = self.recording_active and self._session_toggle
+        toggle = stopping or toggle_key or self.cfg["mode"] != "ptt"
+        self._press_toggle = toggle
+        if not stopping:
             self.sources, self._clicks = [], 0
             self._last_click = 0.0
             self._press_wid = self._active_wid()
@@ -2590,25 +2532,22 @@ class MainWindow(QMainWindow):
             self._answer_target = self._focused_answer()
             self._grab_window()
             self._capture_context()
-        if self.cfg.get("key") == "super":
+        if "super" in core.hotkeys(self.cfg):
             # Push-to-talk: only a hold that counts as a dictation (threshold)
             # keeps the menu shut; a short tap still opens it. Toggle: every tap dictates.
-            wait = float(self.cfg.get("threshold", 0.0)) if self.cfg["mode"] == "ptt" else 0.0
+            wait = 0.0 if toggle else float(self.cfg.get("threshold", 0.0))
             press = self.press_time
             QTimer.singleShot(int(wait * 1000), lambda: self._mask_super_menu(press))
-        if self.cfg["mode"] == "ptt":
-            if self.start_recording():
-                self.recording_active = True
-                self._pie_start()
-        else:
+        if stopping:
             # Toggle: the circle shows from the first press until the second,
             # which takes the place the pointer moved to.
-            if self.recording_active:
-                self.stop_and_transcribe(self._pie_stop())
-                self.recording_active = False
-            elif self.start_recording():
-                self.recording_active = True
-                self._pie_start()
+            self.stop_and_transcribe(self._pie_stop())
+            self.recording_active = False
+            self._session_toggle = False
+        elif self.start_recording():
+            self.recording_active = True
+            self._session_toggle = toggle
+            self._pie_start()
 
     SUPER_MASK_KEY = "F24"
 
@@ -3206,7 +3145,7 @@ class MainWindow(QMainWindow):
         # Only abort if this hold started the recording (PTT). In toggle mode
         # a combo while pressing the hotkey shouldn't kill an ongoing session
         # that was started by a previous tap.
-        if self.cfg["mode"] == "ptt" and self.recording_active:
+        if not self._session_toggle and self.recording_active:
             self._pie_stop()
             self._discard_take()
             self.recording_active = False
@@ -3231,9 +3170,9 @@ class MainWindow(QMainWindow):
         self.set_status("ready", tr("Cancelled (Esc)"))
         core.log.info("cancelled by Esc after %.1fs", time.monotonic() - self.press_time)
 
-    def on_release(self):
+    def on_release(self, toggle_key=False):
         self.key_held = False
-        if self.cfg["mode"] != "ptt":
+        if self._press_toggle:
             return                       # toggle: the circle stays until the second press
         mode = self._pie_stop()
         if not self.recording_active:
@@ -3759,6 +3698,36 @@ class MainWindow(QMainWindow):
         )
         if self.tray:
             self.tray.setToolTip(f"{core.APP_NAME} — {msg}")
+        self._sync_capslock(state == "recording")
+
+    def _sync_capslock(self, on):
+        """With Caps Lock as a hotkey its state follows the recording: on while
+        one runs, off otherwise (capslock.py). The work runs on one worker
+        thread that keeps going until the wanted state stops changing."""
+        if not core.IS_LINUX or "caps_lock" not in core.hotkeys(self.cfg):
+            return
+        with self._caps_lock:
+            self._caps_want = on
+            if self._caps_busy:
+                return
+            self._caps_busy = True
+
+        def work():
+            done = None
+            while True:
+                time.sleep(CAPS_SETTLE_S)     # the press that got us here reaches the X server first
+                with self._caps_lock:
+                    want = self._caps_want
+                    if want == done:
+                        self._caps_busy = False
+                        return
+                try:
+                    if not capslock.sync(want):
+                        core.log.warning("could not set Caps Lock %s", "on" if want else "off")
+                except Exception:
+                    core.log.exception("caps lock sync")
+                done = want
+        threading.Thread(target=work, name="caps-sync", daemon=True).start()
 
     def on_tray(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:

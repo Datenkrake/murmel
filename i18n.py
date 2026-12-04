@@ -63,8 +63,8 @@ DE = {
     "Mode:": "Modus:",
     "Hotkey:": "Hotkey:",
     "Also with:": "Auch mit:",
-    "A second hotkey that works just like the first, for example the\nmicrophone key of a Keychron keyboard (MIC KEY).":
-        "Eine zweite Taste, die genauso funktioniert wie die erste, zum Beispiel die\nMikrofontaste einer Keychron-Tastatur (MIC KEY).",
+    "Another hotkey that works just like the first, for example the\nmicrophone key of a Keychron keyboard (MIC KEY).":
+        "Eine weitere Taste, die genauso funktioniert wie die erste, zum Beispiel die\nMikrofontaste einer Keychron-Tastatur (MIC KEY).",
     "Model:": "Modell:",
     "Local model:": "Lokales Modell:",
     "sherpa-onnx CPU thread count. 4 = best latency/resource balance on\n"
@@ -670,23 +670,6 @@ DE = {
         "hat keinen) und an das Schrifttext-Modell als Wortliste.\n"
         "\"Falsch -> Richtig\" wird in jeder Erkennung ersetzt, ganze Wörter, Groß-/\n"
         "Kleinschreibung egal, auch offline. \"#\" beginnt einen Kommentar.",
-
-    # --- Caps Lock as hotkey (#10) -------------------------------------------
-    "Disable the Caps Lock function (use the key only for dictation)":
-        "Feststelltaste abschalten (die Taste nur zum Diktieren nutzen)",
-    "While Dictate runs, the Caps Lock function is switched off in the desktop\n"
-    "(GNOME keyboard option caps:none), after turning Caps Lock itself off so it\n"
-    "cannot stay on. Only with direct access to the input devices (group 'input');\n"
-    "until then Caps Lock keeps working. Closing Dictate gives the function back.":
-        "Solange Dictate läuft, ist die Feststellfunktion im Desktop abgeschaltet\n"
-        "(GNOME-Tastaturoption caps:none), nachdem die Feststelltaste selbst ausgeschaltet\n"
-        "wurde, damit sie nicht an bleibt. Nur mit direktem Zugriff auf die Eingabegeräte\n"
-        "(Gruppe 'input'); bis dahin arbeitet die Feststelltaste normal. Beim Beenden\n"
-        "von Dictate kommt die Funktion zurück.",
-    "Needs GNOME (the gsettings tool) to change the desktop setting.":
-        "Braucht GNOME (das Werkzeug gsettings), um die Desktop-Einstellung zu ändern.",
-    "Caps Lock keeps its function until Dictate can read the input devices (log out and in again)":
-        "Die Feststelltaste behält ihre Funktion, bis Dictate die Eingabegeräte lesen kann (ab- und wieder anmelden)",
 
     # --- Failed recordings, download progress --------------------------------
     "too short": "zu kurz",

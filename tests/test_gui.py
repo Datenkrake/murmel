@@ -156,6 +156,43 @@ def test_esc_cancels_a_toggle_recording(window, app):
     assert window.recorder.recording
 
 
+def test_caps_lock_toggles_even_in_push_to_talk_and_its_state_follows(window, app, monkeypatch):
+    synced = []
+    monkeypatch.setattr(gui, "CAPS_SETTLE_S", 0.0)
+    monkeypatch.setattr(gui.capslock, "sync", lambda on: synced.append(on) or True)
+    window.cfg = dict(window.cfg, mode="ptt", key="alt", extra_keys=["caps_lock"])
+    window.on_press(True)                 # Caps Lock: a tap starts ...
+    window.on_release(True)
+    assert window.recorder.recording and window.recording_active
+    assert wait_for(lambda: synced and synced[-1] is True, app)       # light on while recording
+    window.on_press(True)                 # ... and the next tap stops
+    window.on_release(True)
+    assert not window.recording_active
+    assert wait_for(lambda: synced[-1] is False, app)                 # off before the text goes out
+    assert wait_for(lambda: window.typed == ["Hallo Welt, das ist ein Test. "], app)
+    # Alt keeps push-to-talk; Esc during a Caps Lock take switches the light off again
+    window.on_press(False)
+    assert window.recording_active
+    window.on_release(False)
+    assert not window.recording_active
+    assert wait_for(lambda: len(window.typed) == 2, app)
+    window.on_press(True)
+    window.on_release(True)
+    assert wait_for(lambda: synced[-1] is True, app)
+    window.cancel_recording()
+    assert wait_for(lambda: synced[-1] is False, app)
+
+
+def test_caps_lock_is_left_alone_when_it_is_no_hotkey(window, app, monkeypatch):
+    synced = []
+    monkeypatch.setattr(gui.capslock, "sync", lambda on: synced.append(on) or True)
+    window.on_press()
+    window.on_release()
+    time.sleep(0.3)
+    app.processEvents()
+    assert synced == []
+
+
 def test_dictation_lands_in_history_and_can_be_inserted_again(window, app):
     window.on_press()
     window.on_release()
@@ -226,19 +263,33 @@ def test_settings_offer_history_and_last_dictation_keys(app):
     assert v["paste_last_key"] == "" and v["history_days"] == 0
 
 
-def test_a_second_hotkey_is_saved_and_never_the_same_as_the_first(app):
-    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, key="alt", key2="mic_key"))
-    assert dlg.values()["key2"] == "mic_key"
-    assert dlg.key2_box.itemData(0) == "" and dlg.key2_box.findData("alt") >= 0
-    dlg.key2_box.setCurrentIndex(dlg.key2_box.findData("alt"))
-    assert dlg.values()["key2"] == ""
+def test_up_to_five_hotkeys_are_saved_without_repeats(app):
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, key="alt", extra_keys=["mic_key", "f9"]))
+    boxes = dlg.extra_key_boxes
+    assert len(boxes) == core.MAX_HOTKEYS - 1 and dlg.values()["extra_keys"] == ["mic_key", "f9"]
+    # the filled fields and one empty one show, the rest wait
+    assert [not b.isHidden() for b in boxes] == [True, True, True, False]
+    boxes[2].setCurrentIndex(boxes[2].findData("alt"))          # the main hotkey again: left out
+    boxes[3].setCurrentIndex(boxes[3].findData("f9"))           # twice: once
+    assert dlg.values()["extra_keys"] == ["mic_key", "f9"]
+    dlg.paste_key_box.setCurrentIndex(dlg.paste_key_box.findData("f9"))
+    assert dlg.values()["paste_last_key"] == ""                  # a hotkey cannot paste too
 
 
-def test_either_hotkey_starts_a_dictation(window):
-    window.cfg = dict(window.cfg, key="f9", key2="mic_key")
+def test_any_hotkey_starts_a_dictation(window):
+    window.cfg = dict(window.cfg, key="f9", extra_keys=["mic_key", "f10"])
     window.start_listener()
-    assert window._target_keys == core.KEY_MAP["f9"] | core.KEY_MAP["mic_key"]
+    assert window._target_keys == core.KEY_MAP["f9"] | core.KEY_MAP["mic_key"] | core.KEY_MAP["f10"]
     assert gui.route_key(core.MIC_KEY, window._target_keys, False) == "hotkey"
+
+
+def test_an_old_second_hotkey_becomes_the_list(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    path.write_text('{"provider": "parakeet_local", "key": "alt", "key2": "mic_key"}')
+    monkeypatch.setattr(core, "CONFIG_PATH", path)
+    cfg = core.load_config()
+    assert cfg["extra_keys"] == ["mic_key"] and "key2" not in cfg
+    assert core.hotkeys(cfg) == ["alt", "mic_key"]
 
 
 def test_setting_up_a_model_source_switches_written_text_on(app, monkeypatch):

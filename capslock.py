@@ -1,24 +1,18 @@
 """Caps Lock as the dictation hotkey, without the capitals (issue #10).
 
 Dictate only listens to the key, it does not consume it, so the desktop still
-toggles Caps Lock on every press and the typed text comes out in capitals
-after an odd number of dictations. On GNOME the keyboard option `caps:none`
-switches that function off while the raw key events, which the evdev
-listener reads, keep arriving.
+toggles Caps Lock on every press. Instead of switching that function off,
+Murmel uses it: Caps Lock starts and stops a dictation (always as a toggle),
+and the Caps Lock state is kept equal to "a dictation is recording". The
+light then shows the session, and the moment the text goes out Caps Lock is
+off, so nothing comes out in capitals.
 
-Only `caps:none` is ever added or removed; other keyboard options stay as they
-are. It is removed again only when this app added it (`managed` in the
-config), never when the user had it before.
-
-Caps Lock must be off at the moment the function is switched off: with
-`caps:none` the key can no longer undo it, so a state left on would stay on.
-apply() therefore switches it off first and leaves the desktop alone if that
-does not work.
-
-Other desktops (KDE, plain X11 with `setxkbmap -option caps:none`) are not
-handled: there the checkbox is disabled.
+The user's own press changes the state already; Murmel only corrects it when
+the two disagree: Caps Lock was on before the first press, or the recording
+ended without a second press (Esc, a too short take, an error). The correction
+is one Caps Lock press sent with xdotool (X11) or ydotool. It is an injected
+key, which the evdev listener never sees, so it does not start a dictation.
 """
-import ast
 import glob
 import os
 import re
@@ -26,12 +20,6 @@ import shutil
 import subprocess
 import time
 
-SCHEMA = "org.gnome.desktop.input-sources"
-KEY = "xkb-options"
-OPTION = "caps:none"
-
-GSETTINGS_TIMEOUT_S = 5
-QUIT_TIMEOUT_S = 2       # while the app closes, a hung tool must not hold it up
 XSET_TIMEOUT_S = 3
 PRESS_TIMEOUT_S = 3
 SETTLE_S = 1.0           # how long to wait for the state to change after a key press
@@ -40,36 +28,8 @@ LED_GLOB = "/sys/class/leds/*capslock*/brightness"
 PRESS_COMMANDS = (["xdotool", "key", "Caps_Lock"], ["ydotool", "key", "58:1", "58:0"])
 
 
-def parse_options(text):
-    """GVariant text such as "@as []" or "['caps:none', 'grp:alt_shift_toggle']" -> list."""
-    text = text.strip()
-    if text.startswith("@as"):
-        text = text[3:].strip()
-    return [str(option) for option in ast.literal_eval(text)]
-
-
-def format_options(options):
-    return "[" + ", ".join(repr(option) for option in options) + "]"
-
-
-class Gsettings:
-    """The GNOME setting. Tests replace it."""
-
-    def __init__(self, timeout=GSETTINGS_TIMEOUT_S):
-        self.timeout = timeout
-
-    def get(self):
-        out = subprocess.run(["gsettings", "get", SCHEMA, KEY],
-                             check=True, capture_output=True, text=True, timeout=self.timeout)
-        return parse_options(out.stdout)
-
-    def set(self, options):
-        subprocess.run(["gsettings", "set", SCHEMA, KEY, format_options(options)],
-                       check=True, capture_output=True, text=True, timeout=self.timeout)
-
-
 class CapsLockState:
-    """Whether Caps Lock is on, and a way to switch it off. Tests replace it."""
+    """Whether Caps Lock is on, and a way to change it. Tests replace it."""
 
     @staticmethod
     def _x_server_state():
@@ -104,61 +64,26 @@ class CapsLockState:
             state = self._led_state()
         return bool(state)
 
-    def _press_and_check(self, cmd):
+    def _press_and_check(self, cmd, on):
         try:
             subprocess.run(cmd, capture_output=True, timeout=PRESS_TIMEOUT_S)
         except (OSError, subprocess.SubprocessError):
             return False
         deadline = time.monotonic() + SETTLE_S
-        while self.is_on():
+        while self.is_on() != on:
             if time.monotonic() >= deadline:
                 return False
             time.sleep(POLL_S)
         return True
 
-    def turn_off(self):
-        """Press Caps Lock once and read the state again. True only when it is off now."""
-        if not self.is_on():
+    def set(self, on):
+        """Press Caps Lock once if it is not `on` yet. True when it is as wanted now."""
+        if self.is_on() == on:
             return True
-        return any(self._press_and_check(cmd) for cmd in PRESS_COMMANDS if shutil.which(cmd[0]))
+        return any(self._press_and_check(cmd, on) for cmd in PRESS_COMMANDS if shutil.which(cmd[0]))
 
 
-def is_available(backend=None):
-    """True when the option can be read, that is on GNOME with gsettings installed."""
-    if backend is None:
-        if not shutil.which("gsettings"):
-            return False
-        backend = Gsettings()
-    try:
-        backend.get()
-    except Exception:
-        return False
-    return True
-
-
-def apply(wanted, managed, backend=None, caps=None):
-    """Make the desktop match `wanted`. Returns (managed, message).
-
-    managed: True when this app added `caps:none` earlier, so it may remove it again.
-    message: what to tell the user when something went wrong, otherwise "".
-    """
-    managed = bool(managed)
-    if not wanted and not managed:
-        return False, ""
-    backend = backend or Gsettings()
-    try:
-        options = backend.get()
-        if wanted:
-            if OPTION in options:
-                return managed, ""     # already set; whoever set it keeps ownership
-            caps = caps or CapsLockState()
-            if not caps.turn_off():
-                return managed, ("Caps Lock is on and could not be switched off, so its function "
-                                 "stays enabled. Press Caps Lock once, then restart Dictate.")
-            backend.set(options + [OPTION])
-            return True, ""
-        if OPTION in options:
-            backend.set([o for o in options if o != OPTION])
-        return False, ""
-    except Exception as e:
-        return managed, f"Could not change the Caps Lock setting: {e}"
+def sync(recording, caps=None):
+    """Make Caps Lock match the session: on while recording, off otherwise.
+    Returns True when it does (or did already)."""
+    return (caps or CapsLockState()).set(bool(recording))

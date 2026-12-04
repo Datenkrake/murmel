@@ -215,14 +215,12 @@ DEFAULT_CONFIG = {
     "openai_api_key":        "",   # OpenAI key
     "mode":                  "ptt",
     "key":                   "ctrl",   # hold Ctrl (either one); shortcuts with it cancel
-    "key2":                  "",       # a second hotkey that does the same ("" none), e.g. the
-                                       # Keychron mic key next to a key every keyboard has
+    "extra_keys":            [],       # more hotkeys that do the same (up to MAX_HOTKEYS in all), e.g.
+                                       # the Keychron mic key next to a key every keyboard has
     "model":                 PROVIDERS[FRESH_PROVIDER]["default_model"],
     "threshold":             2.0,   # seconds; a shorter hold is discarded
     "output_method":         "paste",  # how the text reaches the window: paste | type (key presses)
     "trailing_space":        True,  # a space after each dictation, so the next one does not stick to it
-    "disable_capslock":      True,  # hotkey Caps Lock: switch the Caps Lock function off in the desktop
-    "capslock_managed":      False, # True once Dictate itself switched it off (so it may undo that)
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
     "ui_language":           "auto",   # auto (system) | en | de
     # Names and terms, one per line. Cloud providers get them as the Whisper
@@ -298,6 +296,19 @@ def provider_key(cfg):
     return cfg.get(p["key_field"], "")
 
 
+MAX_HOTKEYS = 5   # the main hotkey and up to four more
+
+
+def hotkeys(cfg) -> list:
+    """The names of every hotkey that starts a dictation: "key" first, then
+    "extra_keys"; unknown, empty and repeated names left out, at most MAX_HOTKEYS."""
+    out = []
+    for name in [cfg.get("key")] + list(cfg.get("extra_keys") or []):
+        if name and name in KEY_MAP and name not in out:
+            out.append(name)
+    return out[:MAX_HOTKEYS]
+
+
 def load_config():
     cfg = dict(DEFAULT_CONFIG)
     if CONFIG_PATH.exists():
@@ -313,6 +324,11 @@ def load_config():
             if saved["provider"] not in PROVIDERS:
                 saved["provider"] = FRESH_PROVIDER
                 saved["model"] = PROVIDERS[FRESH_PROVIDER]["default_model"]
+            # One second hotkey ("key2") became a list of them.
+            if "key2" in saved:
+                k2 = saved.pop("key2")
+                if k2 and "extra_keys" not in saved:
+                    saved["extra_keys"] = [k2]
             # The word list used to belong to the polish only; it now serves
             # every provider, so it moved out of the polish_ namespace.
             if "vocabulary" not in saved and saved.get("polish_vocabulary"):
