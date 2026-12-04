@@ -31,12 +31,14 @@ import pwd
 import select
 import sys
 import threading
+import time
+from types import SimpleNamespace
 
 import evdev
 from evdev import ecodes
 from pynput import keyboard
 
-from core import COPILOT_KEY, MIC_KEY
+from core import COPILOT_KEY, MIC_KEY, log
 
 KEY_ASSISTANT = 0x247   # spelled out: python3-evdev may predate the symbol
 KEY_F23 = getattr(ecodes, "KEY_F23", 0xC1)
@@ -93,45 +95,118 @@ class _OtherKey:
     def __repr__(self):       return f"<OtherKey {self.code}>"
 
 
-def _find_keyboards():
-    """Return open evdev devices for anything that emits keys or mouse-side buttons.
+RESCAN_SECONDS = 2.0   # how often /dev/input is checked for keyboards plugged in
+
+
+def _open_if_useful(path):
+    """Open `path` if it emits keys, mouse-side buttons or pointer motion.
+
+    Returns the open evdev device, or None for a device not worth reading.
+    Raises OSError (PermissionError included) when it cannot be opened: a
+    node udev has only just created may not be readable yet, so the caller
+    tries it again on its next scan.
 
     Includes real keyboards AND mice, so mouse-side buttons can be used as
     hotkeys. Left/right/middle mouse aren't in _KEY_MAP, so normal clicks
     still pass through to the OS untouched — evdev is passive-read only.
     """
-    devs = []
     interesting_side_btns = {ecodes.BTN_SIDE, ecodes.BTN_EXTRA,
                              ecodes.BTN_FORWARD, ecodes.BTN_BACK, ecodes.BTN_TASK,
                              KEY_ASSISTANT}   # a device that only carries the Copilot key
-    for path in sorted(glob.glob("/dev/input/event*")):
+    d = evdev.InputDevice(path)
+    # Skip only ydotool's own transient virtual keyboard to avoid a
+    # typing feedback loop. Do NOT skip other uinput devices — Solaar's
+    # "solaar-keyboard" is a virtual re-emitter for Logitech hardware
+    # and is often the ONLY device that delivers modifier release
+    # events on this setup.
+    name = (d.name or "").lower()
+    if "ydotool" in name:
+        d.close()
+        return None
+    all_caps = d.capabilities()
+    caps = set(all_caps.get(ecodes.EV_KEY, []))
+    is_keyboard = ecodes.KEY_A in caps and ecodes.KEY_Z in caps and ecodes.KEY_LEFTCTRL in caps
+    is_useful_mouse = bool(caps & interesting_side_btns)
+    # Any relative pointer (a mouse, not a touchpad) is read as well: its
+    # motion drives the pie menu while the hotkey is held. Motion events
+    # are only forwarded while track_motion is set, so the cost is a
+    # dict lookup per event the rest of the time.
+    is_pointer = ecodes.REL_X in set(all_caps.get(ecodes.EV_REL, []))
+    if is_keyboard or is_useful_mouse or is_pointer:
+        return d
+    d.close()
+    return None
+
+
+def _list_nodes():
+    """{path: inode} of every /dev/input/event* node. udev makes a new node
+    (a new inode) for a device plugged in again, even under the same name."""
+    nodes = {}
+    for path in glob.glob("/dev/input/event*"):
         try:
-            d = evdev.InputDevice(path)
-        except (PermissionError, OSError):
-            continue
-        # Skip only ydotool's own transient virtual keyboard to avoid a
-        # typing feedback loop. Do NOT skip other uinput devices — Solaar's
-        # "solaar-keyboard" is a virtual re-emitter for Logitech hardware
-        # and is often the ONLY device that delivers modifier release
-        # events on this setup.
-        name = (d.name or "").lower()
-        if "ydotool" in name:
-            d.close()
-            continue
-        all_caps = d.capabilities()
-        caps = set(all_caps.get(ecodes.EV_KEY, []))
-        is_keyboard = ecodes.KEY_A in caps and ecodes.KEY_Z in caps and ecodes.KEY_LEFTCTRL in caps
-        is_useful_mouse = bool(caps & interesting_side_btns)
-        # Any relative pointer (a mouse, not a touchpad) is read as well: its
-        # motion drives the pie menu while the hotkey is held. Motion events
-        # are only forwarded while track_motion is set, so the cost is a
-        # dict lookup per event the rest of the time.
-        is_pointer = ecodes.REL_X in set(all_caps.get(ecodes.EV_REL, []))
-        if is_keyboard or is_useful_mouse or is_pointer:
-            devs.append(d)
-        else:
-            d.close()
-    return devs
+            nodes[path] = os.stat(path).st_ino
+        except OSError:
+            pass   # unplugged between the glob and the stat
+    return nodes
+
+
+class _Dev:
+    """One device being read, and the key codes that are down on it."""
+    __slots__ = ("path", "node", "device", "down")
+
+    def __init__(self, path, node, device):
+        self.path, self.node, self.device = path, node, device
+        self.down = set()
+
+
+class _Devices:
+    """The input devices being read, kept in step with /dev/input as
+    keyboards and mice come and go (USB replugs, Bluetooth reconnects,
+    docking)."""
+
+    def __init__(self, open_device=_open_if_useful, list_nodes=_list_nodes):
+        self._open = open_device
+        self._list = list_nodes
+        self.by_fd = {}      # fd -> _Dev
+        self._skipped = {}   # path -> inode of a node that is not worth reading
+
+    def rescan(self):
+        """Open new devices and drop vanished ones. Returns (added, removed)
+        as lists of _Dev; the removed ones are already closed."""
+        nodes = self._list()
+        removed = [dev for dev in list(self.by_fd.values())
+                   if nodes.get(dev.path) != dev.node]
+        for dev in removed:
+            self.drop(dev)
+        self._skipped = {p: n for p, n in self._skipped.items() if nodes.get(p) == n}
+        known = {dev.path for dev in self.by_fd.values()}
+        added = []
+        for path in sorted(nodes):
+            node = nodes[path]
+            if path in known or self._skipped.get(path) == node:
+                continue
+            try:
+                device = self._open(path)
+            except OSError:
+                continue   # not readable (yet): try again on the next scan
+            if device is None:
+                self._skipped[path] = node
+                continue
+            dev = _Dev(path, node, device)
+            self.by_fd[device.fd] = dev
+            added.append(dev)
+        return added, removed
+
+    def drop(self, dev):
+        self.by_fd.pop(dev.device.fd, None)
+        try:
+            dev.device.close()
+        except Exception:
+            pass
+
+    def close(self):
+        for dev in list(self.by_fd.values()):
+            self.drop(dev)
 
 
 def no_access_reason():
@@ -191,66 +266,90 @@ class Listener:
         self._on_release = on_release
         self._on_move = on_move          # on_move("rel", dx, dy) from mouse motion
         self.track_motion = False        # gui.py sets this while the hotkey is held
-        self._devices = []
+        self._devices = None
         self._thread = None
         self._stop_r = None
         self._stop_w = None
         self.daemon = True
 
     def start(self):
-        self._devices = _find_keyboards()
-        if not self._devices:
+        self._devices = _Devices()
+        self._devices.rescan()
+        if not self._devices.by_fd:
             raise RuntimeError(no_access_reason())
         self._stop_r, self._stop_w = os.pipe()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
     def _run(self):
-        fds = [self._stop_r] + [d.fd for d in self._devices]
+        devices = self._devices
         held = set()   # codes currently down, across all keyboards (for the Copilot macro)
+        next_scan = time.monotonic() + RESCAN_SECONDS
         try:
             while True:
-                r, _, _ = select.select(fds, [], [])
+                timeout = max(0.0, next_scan - time.monotonic())
+                r, _, _ = select.select([self._stop_r, *devices.by_fd], [], [], timeout)
                 if self._stop_r in r:
                     return
-                for d in self._devices:
-                    if d.fd not in r:
+                for fd in r:
+                    dev = devices.by_fd.get(fd)
+                    if dev is None:
                         continue
                     try:
-                        for ev in d.read():
-                            if ev.type == ecodes.EV_REL:
-                                if self.track_motion and self._on_move and ev.code in (ecodes.REL_X, ecodes.REL_Y):
-                                    try:
-                                        if ev.code == ecodes.REL_X:
-                                            self._on_move("rel", ev.value, 0)
-                                        else:
-                                            self._on_move("rel", 0, ev.value)
-                                    except Exception as e:
-                                        print(f"evdev move callback error: {e}", file=sys.stderr)
-                                continue
-                            if ev.type != ecodes.EV_KEY:
-                                continue
-                            if ev.value == 2:
-                                continue  # auto-repeat; pynput hides this too
-                            key = translate(ev, held)
-                            if key is None:
-                                continue
-                            cb = self._on_press if ev.value == 1 else self._on_release
-                            if cb:
-                                try:
-                                    cb(key)
-                                except Exception as e:
-                                    print(f"evdev callback error: {e}", file=sys.stderr)
+                        for ev in dev.device.read():
+                            self._handle(dev, ev, held)
                     except BlockingIOError:
                         pass
                     except OSError:
-                        pass
+                        # Unplugged (ENODEV): let go of it right away, or
+                        # select() reports the dead descriptor forever.
+                        devices.drop(dev)
+                        self._gone(dev, held)
+                if time.monotonic() >= next_scan:
+                    added, removed = devices.rescan()
+                    for dev in removed:
+                        self._gone(dev, held)
+                    for dev in added:
+                        log.info("input device added: %s (%s)", dev.device.name, dev.path)
+                    next_scan = time.monotonic() + RESCAN_SECONDS
         finally:
-            for d in self._devices:
+            devices.close()
+
+    def _gone(self, dev, held):
+        """A device went away: release what was still down on it, so neither
+        a hotkey nor a modifier of the mic/Copilot macros stays stuck."""
+        log.info("input device removed: %s (%s)", getattr(dev.device, "name", "?"), dev.path)
+        for code in sorted(dev.down):
+            self._handle(dev, SimpleNamespace(type=ecodes.EV_KEY, code=code, value=0), held)
+
+    def _handle(self, dev, ev, held):
+        if ev.type == ecodes.EV_REL:
+            if self.track_motion and self._on_move and ev.code in (ecodes.REL_X, ecodes.REL_Y):
                 try:
-                    d.close()
-                except Exception:
-                    pass
+                    if ev.code == ecodes.REL_X:
+                        self._on_move("rel", ev.value, 0)
+                    else:
+                        self._on_move("rel", 0, ev.value)
+                except Exception as e:
+                    print(f"evdev move callback error: {e}", file=sys.stderr)
+            return
+        if ev.type != ecodes.EV_KEY:
+            return
+        if ev.value == 2:
+            return  # auto-repeat; pynput hides this too
+        if ev.value == 1:
+            dev.down.add(ev.code)
+        else:
+            dev.down.discard(ev.code)
+        key = translate(ev, held)
+        if key is None:
+            return
+        cb = self._on_press if ev.value == 1 else self._on_release
+        if cb:
+            try:
+                cb(key)
+            except Exception as e:
+                print(f"evdev callback error: {e}", file=sys.stderr)
 
     def stop(self):
         stop_r, stop_w = self._stop_r, self._stop_w

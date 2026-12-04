@@ -78,3 +78,109 @@ def test_bare_f23_is_dropped():
 
 def test_no_access_reason_mentions_the_group():
     assert "input" in el.no_access_reason()
+
+
+# --- Keyboards coming and going --------------------------------------------
+
+class FakeDevice:
+    _next_fd = 100
+
+    def __init__(self, path):
+        self.path, self.name, self.closed = path, f"dev {path}", False
+        FakeDevice._next_fd += 1
+        self.fd = FakeDevice._next_fd
+
+    def close(self):
+        self.closed = True
+
+
+def devices_on(nodes, useless=(), unreadable=()):
+    """A _Devices over a fake /dev/input: `nodes` is the live {path: inode}."""
+    opened = []
+
+    def open_device(path):
+        if path in unreadable:
+            raise PermissionError(path)
+        opened.append(path)
+        return None if path in useless else FakeDevice(path)
+
+    return el._Devices(open_device=open_device, list_nodes=lambda: dict(nodes)), opened
+
+
+def paths(devs):
+    return sorted(d.path for d in devs)
+
+
+def test_rescan_opens_a_keyboard_plugged_in_later():
+    nodes = {"/dev/input/event1": 1}
+    devices, _ = devices_on(nodes)
+    assert paths(devices.rescan()[0]) == ["/dev/input/event1"]
+    nodes["/dev/input/event7"] = 7
+    added, removed = devices.rescan()
+    assert paths(added) == ["/dev/input/event7"] and removed == []
+    assert paths(devices.by_fd.values()) == ["/dev/input/event1", "/dev/input/event7"]
+
+
+def test_rescan_drops_and_closes_an_unplugged_keyboard():
+    nodes = {"/dev/input/event1": 1, "/dev/input/event7": 7}
+    devices, _ = devices_on(nodes)
+    devices.rescan()
+    del nodes["/dev/input/event7"]
+    added, removed = devices.rescan()
+    assert added == [] and paths(removed) == ["/dev/input/event7"]
+    assert removed[0].device.closed
+    assert paths(devices.by_fd.values()) == ["/dev/input/event1"]
+
+
+def test_a_replug_under_the_same_name_is_reopened():
+    nodes = {"/dev/input/event7": 7}
+    devices, _ = devices_on(nodes)
+    devices.rescan()
+    nodes["/dev/input/event7"] = 70   # gone and back within one scan: new inode
+    added, removed = devices.rescan()
+    assert paths(added) == paths(removed) == ["/dev/input/event7"]
+    assert added[0] is not removed[0]
+
+
+def test_useless_nodes_are_not_reopened_on_every_scan():
+    nodes = {"/dev/input/event3": 3}
+    devices, opened = devices_on(nodes, useless={"/dev/input/event3"})
+    devices.rescan()
+    devices.rescan()
+    assert opened == ["/dev/input/event3"] and devices.by_fd == {}
+
+
+def test_unreadable_nodes_are_tried_again():
+    nodes = {"/dev/input/event9": 9}
+    unreadable = {"/dev/input/event9"}
+    devices, _ = devices_on(nodes, unreadable=unreadable)
+    assert devices.rescan() == ([], [])
+    unreadable.clear()   # udev has set the permissions by now
+    assert paths(devices.rescan()[0]) == ["/dev/input/event9"]
+
+
+def key(code, value):
+    return SimpleNamespace(type=ecodes.EV_KEY, code=code, value=value)
+
+
+def test_keys_held_on_an_unplugged_keyboard_are_released():
+    pressed, released = [], []
+    listener = el.Listener(on_press=pressed.append, on_release=released.append)
+    dev, held = el._Dev("/dev/input/event7", 7, FakeDevice("/dev/input/event7")), set()
+    # The Keychron mic key is held (Super+C) when the keyboard goes away.
+    listener._handle(dev, key(ecodes.KEY_LEFTMETA, 1), held)
+    listener._handle(dev, key(ecodes.KEY_C, 1), held)
+    assert pressed == [keyboard.Key.cmd_l, core.MIC_KEY]
+    listener._gone(dev, held)
+    assert core.MIC_KEY in released and keyboard.Key.cmd_l in released
+    assert held == set() and dev.down == set()
+
+
+def test_released_keys_are_not_released_again_on_unplug():
+    released = []
+    listener = el.Listener(on_release=released.append)
+    dev, held = el._Dev("/dev/input/event7", 7, FakeDevice("/dev/input/event7")), set()
+    listener._handle(dev, key(ecodes.KEY_LEFTALT, 1), held)
+    listener._handle(dev, key(ecodes.KEY_LEFTALT, 0), held)
+    listener._gone(dev, held)
+    assert released == [keyboard.Key.alt_l]
