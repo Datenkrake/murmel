@@ -37,10 +37,7 @@ pynput_backends = {
 }["linux" if IS_LINUX else sys.platform]
 pynput_backends += ["pynput.keyboard._dummy", "pynput.mouse._dummy"]
 
-hiddenimports = (
-    pynput_backends
-    + ["soundfile"]
-)
+hiddenimports = pynput_backends
 # Every module of the app at the top of the repository, also the ones gui.py
 # imports only inside a function. The list goes into the bundle as well, so
 # `--selftest` imports each of them.

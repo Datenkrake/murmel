@@ -3464,8 +3464,18 @@ class MainWindow(QMainWindow):
             core.log.exception("could not open the microphone")
             self.on_error(tr("Microphone: {err}", err=e))
             return False
+        self._end_live()
+        try:
+            self._live = core.live_take(self.recorder, self.cfg)
+        except Exception:
+            core.log.exception("could not decode during the take")
         self.set_status("recording", tr("Recording..."))
         return True
+
+    def _end_live(self):
+        """Stop decoding during the take; returns what did it, or None."""
+        live, self._live = getattr(self, "_live", None), None
+        return live
 
     def stop_and_transcribe(self, mode=None):
         # Transcription takes a while, so it runs on a worker thread and the
@@ -3476,6 +3486,7 @@ class MainWindow(QMainWindow):
         # so pressing the hotkey again right away starts a fresh recording
         # instead of being swallowed by the worker's trailing buffer.
         take = self.recorder.detach()
+        live = self._end_live()
         # The window that has the focus now is the one that gets the text.
         wanted = self.cfg.get("polish_enabled") or history.enabled(self.cfg) or self.sources
         t = time.monotonic()
@@ -3484,7 +3495,7 @@ class MainWindow(QMainWindow):
         shots = []
         if self.sources and not (mode and mode.get("id") in pie.ASK_IDS) and core.is_terminal(ctx[0]):
             shots = self._save_shots()
-        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, ctx, mode, shots),
+        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, ctx, mode, shots, live),
                          daemon=True).start()
 
     def _press_in_terminal(self) -> bool:
@@ -3521,15 +3532,20 @@ class MainWindow(QMainWindow):
         return paths
 
     def _discard_take(self):
+        live = self._end_live()
+        if live is not None:
+            live.cancel()
         self.recorder.finish(self.recorder.detach())
 
-    def _stop_and_transcribe_worker(self, take, ctx=("", ""), mode=None, shots=()):
+    def _stop_and_transcribe_worker(self, take, ctx=("", ""), mode=None, shots=(), live=None):
         # Short trailing buffer: PipeWire has ~50-100ms input latency and
         # people typically finish the last syllable *after* they release the
         # hotkey. Without this the last word tends to get clipped.
         time.sleep(TRAILING_S)
         audio = self.recorder.finish(take)
         if audio is None:
+            if live is not None:
+                live.cancel()
             core.log.warning("no audio captured (mic delivered no frames)")
             self.bridge.error.emit(tr("No audio captured — check the microphone"))
             return
@@ -3537,7 +3553,7 @@ class MainWindow(QMainWindow):
         peak = int(np.abs(audio).max())
         t0 = time.monotonic()
         try:
-            text = core.transcribe(audio, self.cfg)
+            text = core.transcribe(audio, self.cfg, live=live)
         except Exception as e:
             # A network error, HTTP 5xx or a recognizer that failed to load:
             # the case where the audio matters most, so it is kept too (#12).
@@ -3548,8 +3564,8 @@ class MainWindow(QMainWindow):
                 kept = tr(" — recording kept in {dir}", dir=core.FAILED_DIR)
             self.bridge.error.emit(f"{e}{kept}")
             return
-        core.log.info("transcribed %.1fs audio, peak %d, %d chars in %.1fs",
-                      secs, peak, len(text or ""), time.monotonic() - t0)
+        core.log.info("transcribed %.1fs audio, peak %d, %d chars in %.2fs (%d pieces during the take)",
+                      secs, peak, len(text or ""), time.monotonic() - t0, live.pieces if live else 0)
         if not text:
             # Peak is out of 32768; a live mic with speech is in the thousands.
             if secs < TOO_SHORT_S:
@@ -3680,12 +3696,12 @@ class MainWindow(QMainWindow):
         terminal, each pasted on its own after a space: pasted alone, a path
         is a dragged-in file, and Claude Code attaches the picture."""
         core.type_text(text, app, method)
+        if released is not None:
+            core.log.info("text out %.2fs after the take ended", core.sent_at - released)
         for i, path in enumerate(shots):
             if i or not text[-1:].isspace():
                 core.type_text(" ", app, "type")
             core.paste_alone(path, app)
-        if released is not None:
-            core.log.info("text out %.2fs after the take ended", time.monotonic() - released)
 
     def on_notify(self, msg, urgency, timeout_ms):
         if not self.tray:
@@ -3701,7 +3717,7 @@ class MainWindow(QMainWindow):
         threading.Thread(target=core.notify, args=(msg[:200], "critical", 5000), daemon=True).start()
 
     def _select_local_model(self):
-        """The local model this PC dictates with (stt_pool.py takes the one in use)."""
+        """The local model this PC dictates with (both recognizers use it)."""
         if core.PROVIDERS.get(self.cfg.get("provider"), {}).get("is_local"):
             try:
                 import local_stt

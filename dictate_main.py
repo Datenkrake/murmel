@@ -33,9 +33,8 @@ EXPECTED_WORDS = {"termin", "donnerstag", "angebot", "prüfen"}   # what testsat
 # lazily (the server, the model download). Missing one here means the
 # PyInstaller spec lost it.
 REQUIRED_MODULES = [
-    "numpy", "requests", "sounddevice", "soundfile", "sherpa_onnx", "huggingface_hub",
+    "numpy", "requests", "sounddevice", "sherpa_onnx", "huggingface_hub",
     "pynput.keyboard", "pynput.mouse", "PyQt6.QtCore", "PyQt6.QtGui", "PyQt6.QtWidgets",
-    "stt_pool",
 ]
 if sys.platform.startswith("linux"):
     REQUIRED_MODULES.append("evdev")

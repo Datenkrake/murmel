@@ -8,7 +8,6 @@ numpy
 # Local offline STT: sherpa-onnx runs Parakeet on the CPU, huggingface_hub
 # downloads the model (and the Gemma GGUF for "written text") on demand.
 sherpa-onnx==2.0.1   # 2.0.2 (2026-11-19) came without Linux x86_64 wheels; pin until a release has them
-soundfile
 huggingface_hub
 # One-click updates check the Ed25519 signature of every download (updater.py).
 cryptography

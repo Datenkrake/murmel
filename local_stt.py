@@ -9,6 +9,7 @@ we serialize decode calls with a lock; for single-user dictation that's fine.
 """
 import os
 import threading
+import time
 from typing import Callable, Optional
 
 import numpy as np
@@ -141,6 +142,7 @@ class LocalRecognizer:
         threading.Thread(target=self._load, daemon=True).start()
 
     def _load(self) -> None:
+        t0 = time.monotonic()
         try:
             import sherpa_onnx
             folder = model_dir(self.model)
@@ -160,6 +162,8 @@ class LocalRecognizer:
                 s.accept_waveform(TARGET_SR, np.zeros(TARGET_SR, dtype=np.float32))
                 rec.decode_stream(s)
             self._recognizer = rec
+            core.log.info("recognizer %s ready (%d threads) in %.1fs", self.model, self.num_threads,
+                          time.monotonic() - t0)
         except Exception as e:
             self._load_error = e
         finally:
@@ -206,8 +210,10 @@ class LocalRecognizer:
 
 # The encoder fails outright on more than 400 s of audio ("Attempting to
 # broadcast an axis ...") and its memory grows quadratically before that
-# (180 s ≈ 3.5 GB), so long dictations are decoded in pieces.
-MAX_CHUNK_S = 90
+# (180 s ≈ 3.5 GB), so long dictations are decoded in pieces. ONNX Runtime
+# also keeps the working memory of the longest piece it has decoded (+400 MB
+# after 27 s, +1.7 GB after 81 s), so pieces stay at 30 s.
+MAX_CHUNK_S = 30
 RETRY_CHUNK_S = 20  # piece length for the second pass over a piece that came back empty
 _SEARCH_S = 15      # look for a pause in the last part of each piece
 _WIN_S = 0.4
@@ -280,26 +286,114 @@ def split_at_pauses(audio: np.ndarray, target_s: float = 15.0, max_s: float = 45
     return pieces
 
 
-_instance: Optional[LocalRecognizer] = None
+# Two recognizers: the first decodes what is left when a take ends, the
+# second decodes the take's earlier pieces while the person still speaks
+# (LiveTake). Each holds its own copy of the model (~1.3 GB).
+_instances: list = [None, None]
 _instance_lock = threading.Lock()
 
 
-def get_recognizer(num_threads: int = DEFAULT_THREADS) -> LocalRecognizer:
-    """Get or (re)create the process-wide singleton.
-
-    sherpa-onnx does not let us change num_threads on an existing recognizer,
-    so a thread-count change drops the old one and builds a fresh one, and so
-    does a change of the model in use (select). The caller pays the ~0.8 s
-    load cost only when the setting actually changes.
-    """
-    global _instance
+def _get(slot: int, num_threads: int) -> LocalRecognizer:
+    """The recognizer in slot, (re)built when the thread count or the model
+    in use (select) changed: sherpa-onnx fixes both when it loads."""
     with _instance_lock:
-        if (_instance is None or _instance.num_threads != num_threads
-                or getattr(_instance, "model", _current) != _current):
-            _instance = LocalRecognizer(num_threads)        # the model in use (select)
-        return _instance
+        rec = _instances[slot]
+        if rec is None or rec.num_threads != num_threads or rec.model != _current:
+            rec = _instances[slot] = LocalRecognizer(num_threads)
+        return rec
+
+
+def get_recognizer(num_threads: int = DEFAULT_THREADS) -> LocalRecognizer:
+    return _get(0, num_threads)
+
+
+def get_live_recognizer(num_threads: int = DEFAULT_THREADS) -> LocalRecognizer:
+    return _get(1, num_threads)
 
 
 def preload(num_threads: int = DEFAULT_THREADS) -> LocalRecognizer:
-    """Kick off the model load in the background so the first real decode is fast."""
+    """Start loading both recognizers in the background, so neither the first
+    dictation nor the first long one waits for a model."""
+    get_live_recognizer(num_threads)
     return get_recognizer(num_threads)
+
+
+# Decoding while the person speaks: once LIVE_PIECE_S are waiting, the piece
+# up to the latest pause is decoded on the second recognizer. When the take
+# ends only the rest is left, so a long take is out as fast as a short one.
+LIVE_PIECE_S = 10.0     # shortest piece decoded during the take (shorter: less context, more errors)
+LIVE_EDGE_S = 0.4       # a pause this close to the end of what was heard may be no pause
+LIVE_POLL_S = 0.5
+
+
+class LiveTake:
+    """Decodes a running take piece by piece. read() returns the take's audio
+    so far (int16, grows from the end); finish() returns the whole text, or
+    None when a piece failed and the caller should decode the take itself."""
+
+    def __init__(self, read: Callable[[], Optional[np.ndarray]], rec: LocalRecognizer):
+        self._read = read
+        self._rec = rec
+        self._lock = threading.Lock()
+        self._stopped = False
+        self._claimed = 0        # samples handed to the recognizer so far
+        self._texts: list = []
+        self._failed = False
+        self._wake = threading.Event()
+        self._polls = 0
+        self._thread = threading.Thread(target=self._run, daemon=True, name="live-take")
+        self._thread.start()
+
+    def _run(self) -> None:
+        while not self._wake.wait(LIVE_POLL_S):
+            self._polls += 1
+            if not self._rec.is_ready():
+                continue
+            audio = self._read()
+            if audio is None:
+                continue
+            samples = audio.reshape(-1)[self._claimed:].astype(np.float32) / 32768.0
+            cut = next_cut(samples)
+            if cut is None:
+                continue
+            with self._lock:
+                if self._stopped:
+                    return
+                self._claimed += cut
+            try:
+                self._texts.append(self._rec.transcribe(samples[:cut]))
+            except Exception:
+                core.log.exception("decoding a piece during the take failed")
+                self._failed = True
+                return
+
+    def cancel(self) -> None:
+        with self._lock:
+            self._stopped = True
+        self._wake.set()
+
+    def finish(self, audio: np.ndarray, rec: LocalRecognizer) -> Optional[str]:
+        """The text of the whole take: the pieces decoded so far, the rest
+        decoded now on rec, side by side with a piece still running."""
+        self.cancel()
+        rest = audio.reshape(-1)[self._claimed:]
+        tail = rec.transcribe(rest) if len(rest) else ""
+        self._thread.join()
+        if self._failed:
+            return None
+        return " ".join(t for t in [*self._texts, tail] if t)
+
+    @property
+    def pieces(self) -> int:
+        return len(self._texts)
+
+
+def next_cut(samples: np.ndarray, piece_s: float = LIVE_PIECE_S) -> Optional[int]:
+    """Where to end the next piece of a running take: the latest pause at
+    least piece_s in, not too close to the end of what was heard. None while
+    there is no such pause yet. samples: float32, one dimension."""
+    lo, edge = int(piece_s * TARGET_SR), int(LIVE_EDGE_S * TARGET_SR)
+    if len(samples) < lo + edge:
+        return None
+    marks = [m for m in pauses(samples) if lo <= m <= len(samples) - edge]
+    return marks[-1] if marks else None

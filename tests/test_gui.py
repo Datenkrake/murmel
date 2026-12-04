@@ -114,7 +114,7 @@ def window(app, monkeypatch, tmp_path):
     monkeypatch.setattr(core, "type_text", lambda text, app="", method="paste": typed.append(text))
     transcribed = []
 
-    def fake_transcribe(audio, c):
+    def fake_transcribe(audio, c, live=None):
         transcribed.append(len(audio))
         return "Hallo Welt, das ist ein Test."
     monkeypatch.setattr(core, "transcribe", fake_transcribe)
@@ -223,7 +223,7 @@ def test_standard_types_as_spoken_on_one_line_and_modes_polish(window, app, monk
         polished.append(mode)
         return "Erstens Brot.\n\nZweitens Milch."
     monkeypatch.setattr(gui.polish, "polish", fake_polish)
-    monkeypatch.setattr(core, "transcribe", lambda audio, c: "Erstens Brot,\nzweitens Milch.")
+    monkeypatch.setattr(core, "transcribe", lambda audio, c, live=None: "Erstens Brot,\nzweitens Milch.")
     take = lambda: [np.full((16000, 1), 8000, np.int16)]  # noqa: E731
     # Standard (no mode): no language model, no line break (an Enter in a console).
     window._stop_and_transcribe_worker(take(), ("WindowsTerminal.exe", "Terminal"), None)

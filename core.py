@@ -427,6 +427,12 @@ X11_TERMINALS = ("gnome-terminal", "kgx", "konsole", "xfce4-terminal", "lxtermin
                  "deepin-terminal", "xterm")
 X11_SHIFT_INSERT = ("xterm", "uxterm", "urxvt", "rxvt", "st", "st-256color")
 PASTE_SETTLE_S = 0.5    # time the focused program gets to read the clipboard before it is restored
+sent_at = 0.0           # monotonic time the last text reached the window (the paste key, the last typed key)
+
+
+def _mark_sent():
+    global sent_at
+    sent_at = time.monotonic()
 
 _output_lock = threading.Lock()     # one dictation at a time, so two results never interleave
 _paste_fallback_told = False
@@ -518,6 +524,7 @@ def paste_x11(text):
             log.error("xdotool exited with %s — paste shortcut %s not sent", r.returncode, shortcut)
             notify(tr("Pasting failed ({err})", err=f"xdotool exit {r.returncode}"), urgency="critical", timeout_ms=5000)
             return False
+        _mark_sent()
         time.sleep(PASTE_SETTLE_S)   # the program reads the clipboard after the key press
         return True
     except (OSError, subprocess.SubprocessError) as e:
@@ -575,6 +582,7 @@ def paste_mac(text):
         with c.pressed(keyboard.Key.cmd):
             c.press("v")
             c.release("v")
+        _mark_sent()
         time.sleep(PASTE_SETTLE_S)   # the program reads the clipboard after the key press
         return True
     except Exception as e:  # noqa: BLE001
@@ -747,6 +755,9 @@ def type_text(text, app="", method="paste"):
                 log.exception("paste failed, typing instead")
         if ok is None:
             ok = _type_keys(text)
+            _mark_sent()
+        elif IS_WINDOWS:
+            _mark_sent()
         log.info("output via %s: %d chars in %.2fs, %s%s", used, len(text), time.monotonic() - t0,
                  "ok" if ok else "failed", f" ({app})" if app else "")
         return ok
@@ -880,6 +891,16 @@ class Recorder:
     def stop(self):
         return self.finish(self.detach())
 
+    def current(self):
+        """The running take (it keeps growing), or None."""
+        return self._take
+
+    def audio_of(self, take):
+        """A take's audio so far, without ending it, or None."""
+        with self.lock:
+            chunks = list(take)
+        return np.concatenate(chunks, axis=0) if chunks else None
+
 
 def to_wav_bytes(audio):
     buf = io.BytesIO()
@@ -970,12 +991,23 @@ def apply_replacements(text, repl):
     return text
 
 
-LONG_DICTATION_S = 20   # the same limit as stt_pool.PARALLEL_FROM_S
+def live_take(recorder, cfg):
+    """Start decoding the recorder's running take while it is spoken (local
+    models only), or None."""
+    if not PROVIDERS.get(cfg.get("provider", DEFAULT_PROVIDER), {}).get("is_local"):
+        return None
+    take = recorder.current()
+    if take is None:
+        return None
+    import local_stt
+    local_stt.select(cfg.get("model") or "")
+    threads = int(cfg.get("local_stt_num_threads", local_stt.DEFAULT_THREADS))
+    return local_stt.LiveTake(lambda: recorder.audio_of(take), local_stt.get_live_recognizer(threads))
 
 
-def transcribe(audio, cfg, app="", mode="", may_keep=True):
-    """The words in audio. app, mode and may_keep are no longer used (they
-    went to the removed Dictate server); kept so callers need not change."""
+def transcribe(audio, cfg, live=None):
+    """The words in audio. live: the LiveTake that decoded it while it was
+    spoken; only the rest is decoded then."""
     provider = cfg.get("provider", DEFAULT_PROVIDER)
     p = PROVIDERS.get(provider, PROVIDERS[DEFAULT_PROVIDER])
     terms, repl = parse_vocabulary(cfg.get("vocabulary"))
@@ -983,12 +1015,10 @@ def transcribe(audio, cfg, app="", mode="", may_keep=True):
         import local_stt
         local_stt.select(cfg.get("model") or p["default_model"])
         threads = int(cfg.get("local_stt_num_threads", local_stt.DEFAULT_THREADS))
-        if len(audio) > LONG_DICTATION_S * SAMPLE_RATE:
-            # Long: cut in the speaker's pauses, a few pieces at the same time.
-            from stt_pool import shared_pool
-            text = shared_pool(threads).transcribe(audio)
-        else:
-            text = local_stt.get_recognizer(num_threads=threads).transcribe(audio)
+        rec = local_stt.get_recognizer(num_threads=threads)
+        text = live.finish(audio, rec) if live is not None else None
+        if text is None:
+            text = rec.transcribe(audio)
         return apply_replacements(text, repl)
     # HTTP providers
     key = cfg.get(p["key_field"], "")

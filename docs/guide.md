@@ -54,7 +54,7 @@ cd brepper-dictate
 The installer detects apt or pacman (`--distro=debian|arch` overrides) and adds:
 
 - system packages: `xdotool`, `wtype`, `ydotool`, `xclip`, `libnotify-bin`, `libxcb-cursor0`, `libportaudio2`, `build-essential`, `curl` (the pacman names on Arch); `ydotool.service` is enabled where the unit exists (ydotool 1.x needs its daemon)
-- [uv](https://docs.astral.sh/uv/), fetched into `~/.local/bin` if it is not there yet (no shell profile is touched), and with it a self-contained **Python 3.12** plus the packages from `requirements.txt` (`PyQt6`, `sounddevice`, `pynput`, `requests`, `numpy`, `sherpa-onnx`, `soundfile`, `huggingface_hub`, `evdev`) in `.venv` next to the scripts. Dictate therefore runs the same interpreter on every machine, whatever Python the distro ships, and nothing is installed into the system Python. `evdev` has no wheel and is compiled on the spot, hence the compiler. A `.venv` from an older `install.sh` is rebuilt
+- [uv](https://docs.astral.sh/uv/), fetched into `~/.local/bin` if it is not there yet (no shell profile is touched), and with it a self-contained **Python 3.12** plus the packages from `requirements.txt` (`PyQt6`, `sounddevice`, `pynput`, `requests`, `numpy`, `sherpa-onnx`, `huggingface_hub`, `evdev`) in `.venv` next to the scripts. Dictate therefore runs the same interpreter on every machine, whatever Python the distro ships, and nothing is installed into the system Python. `evdev` has no wheel and is compiled on the spot, hence the compiler. A `.venv` from an older `install.sh` is rebuilt
 - membership in group `input` (needed for evdev on Wayland)
 - a desktop entry so **Dictate** shows up in your app menu; it starts `.venv/bin/python gui.py`
 
