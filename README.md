@@ -8,23 +8,40 @@ its author. Like Brepper, it is free software under the GNU AGPL 3.0 with the ad
 [LICENSE-ADDITIONAL-TERMS](LICENSE-ADDITIONAL-TERMS).
 
 Murmel keeps Brepper's dictation and drops the rest (the circle, the bot, written text, updates,
-Windows and macOS). What it adds:
+Windows and macOS). What it changes:
 
-- The text of a long dictation is decoded while you speak: when you let go, only the last few
-  seconds are left, so a minute of speech appears as fast as one sentence
-- The microphone stays open and the last 0.5 s before the key press is kept, so the first words
-  are not cut off
-- Up to five hotkeys; Caps Lock toggles and its light follows the recording
-- Runs as a Krake app (`--krake`): no tray icon of its own, commands through a local socket
+- **Decoding while you speak.** At each pause after 10 s of speech, the part before it is decoded
+  on a second copy of the model while you keep talking. When you let go only the rest is left, so
+  a minute of speech appears about as fast as one sentence (an 84 s take: 0.6 s instead of 9.7 s).
+- **No false full stops at those cuts.** Each piece is decoded with 4 s of the audio before and
+  after it, and only its own words are kept, so the model knows the sentence goes on.
+- **Hold or toggle per hotkey.** Up to five hotkeys, each set to *Hold* (speak while the key is
+  down) or *Toggle* (tap to start, tap again to insert). Caps Lock toggles unless set otherwise,
+  and its light follows the recording.
+- **The first words are kept.** The microphone stays open and the last 0.5 s before the key press
+  is part of the recording, so a sleeping USB microphone no longer cuts off the start.
+- **Light.** One process with two speech models, about 1.8 GB of memory.
+- **A Krake app.** Started with `--krake` (as `murmel.service`), it shows no tray icon of its own;
+  Krake's menu sends *show*, *paste-last*, *copy-last* and *history* through a local socket.
 
 ## How it works
 
-1. **Hold** the hotkey (or tap it to start and again to stop).
+1. **Press** a hotkey: hold it, or tap it if it is set to *Toggle*.
 2. **Speak.**
-3. **Let go.** The text is pasted where your cursor is.
+3. **Let go**, or tap again. The text is pasted where your cursor is, with a space after it.
 
-Speech is recognised on this computer by NVIDIA's Parakeet (German: primeline; 25 European
-languages: TDT 0.6B v3) through sherpa-onnx. Groq and OpenAI can be used instead.
+Esc throws a recording away; so does any other key or click while a held hotkey is down (a
+shortcut such as Ctrl+C), and a hold shorter than the minimum under *Settings → Advanced* is
+discarded. Optional single keys paste or copy the last dictation again
+(*Settings → Advanced*), and the history window keeps past dictations with search and statistics.
+
+Speech is recognised on this computer by NVIDIA's Parakeet through sherpa-onnx: *primeline* for
+German, or *TDT 0.6B v3* for 25 European languages, which finds the language itself. Groq and
+OpenAI can be used instead. "Wrong -> Right" lines under *Names and terms* fix words in every
+transcript.
+
+The timing of each dictation is in the log: `transcribed … (N pieces during the take)` and
+`text out … after the take ended`.
 
 ## Run from source
 
