@@ -204,37 +204,13 @@ def test_history_window_lists_searches_and_counts(window, app):
         history.add(window.cfg, history.make_entry(text, raw, 3.0, app=app_name))
     window.open_history()
     hw = window._history_win
-    assert hw.table.rowCount() == 2 and hw.table.item(0, 4).text() == "Zweiter Text hier."
+    assert hw.table.rowCount() == 2 and hw.table.item(0, 3).text() == "Zweiter Text hier."
     hw.search.setText("ÄH")
     assert hw.table.rowCount() == 1 and hw.spoken.toPlainText() == "äh erster text"
     hw.copy_raw_btn.click()
     assert QApplication.clipboard().text() == "äh erster text"
     assert hw.stat_labels["words"].text() == "5" and hw.stat_labels["dictations"].text() == "2"
     assert hw.stat_labels["wpm"].text() == "50"          # 5 words in 6 s
-    hw.close()
-
-
-def test_history_window_marks_and_filters_where_a_dictation_came_from(window, app):
-    from i18n import tr
-    history.add(window.cfg, history.make_entry("Am PC.", "am pc", 2.0, app="word"))
-    history.add(window.cfg, history.make_entry("Vom Handy.", "vom handy", 4.0, app="com.whatsapp",
-                                               source="phone", device="Anna"))
-    history.add(window.cfg, history.make_entry("Vom Laptop.", "vom laptop", 3.0, app="notepad",
-                                               source="pc", device="Ben"))
-    window.open_history()
-    hw = window._history_win
-    rows = {hw.table.item(r, 4).text(): hw.table.item(r, 1).text() for r in range(hw.table.rowCount())}
-    assert rows == {"Am PC.": tr("This PC"), "Vom Handy.": "Anna", "Vom Laptop.": "Ben"}
-    assert not hw.table.item(0, 1).icon().isNull()
-    for which, texts in ((history.FILTER_HERE, ["Am PC."]), (history.FILTER_PHONES, ["Vom Handy."]),
-                         (history.FILTER_COMPUTERS, ["Vom Laptop."]),
-                         (history.FILTER_ALL, ["Vom Laptop.", "Vom Handy.", "Am PC."])):
-        hw.origin.setCurrentIndex(hw.origin.findData(which))
-        assert [hw.table.item(r, 4).text() for r in range(hw.table.rowCount())] == texts
-    by_device = hw.stat_labels["by_device"].text()
-    assert "Anna" in by_device and "Ben" in by_device and tr("This PC") in by_device
-    computers, phones = hw.stat_labels["by_source"].text().splitlines()
-    assert ": 4 " in computers and ": 2 " in phones          # words: "Am PC." + "Vom Laptop." / "Vom Handy."
     hw.close()
 
 

@@ -790,24 +790,10 @@ DE = {
     "The history is switched off, so there is nothing to count.":
         "Der Verlauf ist ausgeschaltet, daher gibt es nichts zu zählen.",
     # --- History: where a dictation came from (C2) ---------------------------
-    "All": "Alle",
-    "This PC": "Dieser PC",
-    "Phones": "Handys",
-    "Other computers": "Andere Computer",
-    "Computers": "Computer",
-    "From": "Von",
-    "Dictated on a phone": "Auf einem Handy diktiert",
-    "Dictated on a computer": "Auf einem Computer diktiert",
-    "Dictations of phones and other computers are kept here only when you asked for it in "
-    "\"Connect devices\" and the person agreed on their device.":
-        "Diktate von Handys und anderen Computern stehen hier nur, wenn du es unter „Geräte verbinden“ "
-        "angefragt hast und die Person auf ihrem Gerät zugestimmt hat.",
     "Minutes spoken:": "Minuten gesprochen:",
     "Active days:": "Aktive Tage:",
     "Time saved:": "Gesparte Zeit:",
     "about {n} min (typing at {wpm} words a minute)": "etwa {n} min (gegen Tippen mit {wpm} Wörtern pro Minute)",
-    "Computers and phones:": "Computer und Handys:",
-    "By device:": "Nach Gerät:",
     "{device}: {words} words, {minutes} min": "{device}: {words} Wörter, {minutes} min",
     # --- What this PC sees of other devices (C2, C3) --------------------------
     "Count usage per person": "Nutzung pro Person zählen",
@@ -836,7 +822,6 @@ DE = {
     "Click to show the whole question": "Klicken: die ganze Frage zeigen",
     "Click to fold the question": "Klicken: die Frage einklappen",
     "Copied": "Kopiert",
-    "Phone": "Handy",
 
     # --- Settings: five pages ------------------------------------------------
     "Save": "Speichern",
@@ -926,7 +911,6 @@ DE = {
     "Drag to make the window bigger or smaller.": "Ziehen, um das Fenster größer oder kleiner zu machen.",
 
     "bot": "Bot",
-    "Computer": "Computer",
     "Apply": "Übernehmen",
     "The server lists models but does not answer a request: {err}":
         "Der Server listet Modelle, beantwortet aber keine Anfrage: {err}",

@@ -1720,7 +1720,6 @@ class HistoryWindow(QWidget):
         self.main = main
         self.entries = []
         self.shown = []
-        self.here = history.computer_name()
         self.setWindowTitle(tr("Murmel — History"))
         self.setWindowIcon(make_app_icon())
         self.resize(780, 560)
@@ -1734,28 +1733,17 @@ class HistoryWindow(QWidget):
         self.search.setPlaceholderText(tr("Search in text, as spoken, program ..."))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._fill)
-        self.origin = QComboBox()
-        for label, which in ((tr("All"), history.FILTER_ALL), (tr("This PC"), history.FILTER_HERE),
-                             (tr("Phones"), history.FILTER_PHONES),
-                             (tr("Other computers"), history.FILTER_COMPUTERS)):
-            self.origin.addItem(label, which)
-        self.origin.setToolTip(tr("Dictations of phones and other computers are kept here only when you "
-                                  "asked for it in \"Connect devices\" and the person agreed on their device."))
-        self.origin.currentIndexChanged.connect(self._fill)
-        row = QHBoxLayout()
-        row.addWidget(self.search, 1)
-        row.addWidget(self.origin)
-        v.addLayout(row)
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels([tr("Time"), tr("From"), tr("Program"), tr("Words"), tr("Text")])
+        v.addWidget(self.search)
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels([tr("Time"), tr("Program"), tr("Words"), tr("Text")])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         head = self.table.horizontalHeader()
-        for col in range(4):
+        for col in range(3):
             head.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
-        head.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        head.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.itemSelectionChanged.connect(self._show_selected)
         v.addWidget(self.table, 3)
         self.meta = QLabel()
@@ -1939,8 +1927,7 @@ class HistoryWindow(QWidget):
                            ("streak", tr("Days in a row:")), ("longest_streak", tr("Longest run of days:")),
                            ("dictations", tr("Dictations:")), ("seconds", tr("Minutes spoken:")),
                            ("active_days", tr("Active days:")), ("saved_seconds", tr("Time saved:")),
-                           ("top_apps", tr("Top programs:")), ("by_source", tr("Computers and phones:")),
-                           ("by_device", tr("By device:"))):
+                           ("top_apps", tr("Top programs:"))):
             lbl = QLabel()
             lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             self.stat_labels[key] = lbl
@@ -1963,29 +1950,16 @@ class HistoryWindow(QWidget):
         self._fill_stats()
         self._refresh_talks()
 
-    def _origin_label(self, e) -> str:
-        """The device a line came from; this PC under its own word."""
-        device = history.device_of(e, self.here)
-        if history.source_of(e) == history.SOURCE_PC and device == self.here:
-            return tr("This PC")
-        return device or (tr("Phone") if history.source_of(e) == history.SOURCE_PHONE else tr("Computer"))
-
     def _fill(self):
-        which = self.origin.currentData() or history.FILTER_ALL
-        mine = history.from_where(self.entries, which, self.here)
-        self.shown = history.search(mine, self.search.text())[:HISTORY_ROWS_MAX]
+        self.shown = history.search(self.entries, self.search.text())[:HISTORY_ROWS_MAX]
         self.table.setRowCount(len(self.shown))
         for row, e in enumerate(self.shown):
             when = e["time"][:16].replace("T", " ")
-            cells = (when, self._origin_label(e), e.get("app") or "", _number(int(e.get("words") or 0)),
+            cells = (when, e.get("app") or "", _number(int(e.get("words") or 0)),
                      " ".join((e.get("text") or "").split())[:200])
             for col, value in enumerate(cells):
                 item = QTableWidgetItem(value)
-                if col == 1:
-                    phone = history.source_of(e) == history.SOURCE_PHONE
-                    item.setIcon(theme.icon("phone" if phone else "pc"))
-                    item.setToolTip(tr("Dictated on a phone") if phone else tr("Dictated on a computer"))
-                if col == 3:
+                if col == 2:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, col, item)
         if self.shown:
@@ -2007,7 +1981,7 @@ class HistoryWindow(QWidget):
             return
         self.written.setPlainText(e.get("text") or "")
         self.spoken.setPlainText(e.get("raw") or "")
-        parts = [e["time"][:19].replace("T", " "), self._origin_label(e)]
+        parts = [e["time"][:19].replace("T", " ")]
         if e.get("app") or e.get("title"):
             parts.append(" — ".join(x for x in (e.get("app"), e.get("title")) if x))
         parts.append(tr("{secs} s audio", secs=f"{float(e.get('seconds') or 0):.1f}"))
@@ -2039,7 +2013,7 @@ class HistoryWindow(QWidget):
             self.refresh()
 
     def _fill_stats(self):
-        s = history.stats(self.entries, here=self.here)
+        s = history.stats(self.entries)
         lab = self.stat_labels
         for key in ("words", "words_today", "words_week", "wpm", "dictations"):
             lab[key].setText(_number(s[key]))
@@ -2051,15 +2025,6 @@ class HistoryWindow(QWidget):
         lab["active_days"].setText(_number(s["active_days"]))
         lab["saved_seconds"].setText(tr("about {n} min (typing at {wpm} words a minute)",
                                         n=_number(s["saved_seconds"] // 60), wpm=history.TYPING_WPM))
-        src = s["by_source"]
-        lab["by_source"].setText("\n".join(
-            tr("{device}: {words} words, {minutes} min", device=label, words=_number(src[key]["words"]),
-               minutes=_number(round(src[key]["seconds"] / 60)))
-            for key, label in ((history.SOURCE_PC, tr("Computers")), (history.SOURCE_PHONE, tr("Phones")))))
-        lab["by_device"].setText("\n".join(
-            tr("{device}: {words} words, {minutes} min", device=self._origin_label(d),
-               words=_number(d["words"]), minutes=_number(round(d["seconds"] / 60)))
-            for d in s["by_device"]) or "—")
         keep = history.days(self.main.cfg)
         self.stats_note.setText(
             tr("Counted from the history on this computer, so from the last {n} days.", n=keep) if keep > 0

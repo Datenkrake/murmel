@@ -207,22 +207,6 @@ def search(entries, query):
     return out
 
 
-FILTER_ALL, FILTER_HERE, FILTER_PHONES, FILTER_COMPUTERS = "all", "here", "phones", "computers"
-
-
-def from_where(entries, which, here):
-    """The entries of one origin: FILTER_HERE this PC (here, or an old line
-    without a device), FILTER_PHONES the phones, FILTER_COMPUTERS other
-    desktops that use this PC as their workstation; FILTER_ALL all."""
-    if which == FILTER_HERE:
-        return [e for e in entries if source_of(e) == SOURCE_PC and device_of(e, here) == here]
-    if which == FILTER_PHONES:
-        return [e for e in entries if source_of(e) == SOURCE_PHONE]
-    if which == FILTER_COMPUTERS:
-        return [e for e in entries if source_of(e) == SOURCE_PC and device_of(e, here) != here]
-    return list(entries)
-
-
 # ---------------------------------------------------------------------------
 # Statistics
 
@@ -245,12 +229,10 @@ def _streaks(days_with_words, today):
     return current, longest
 
 
-def stats(entries, today=None, top=5, here=""):
-    """Totals for the statistics page. today defaults to the local date;
-    here is the device name for old lines of this PC without one.
+def stats(entries, today=None, top=5):
+    """Totals for the statistics page. today defaults to the local date.
 
-    The phone app computes the same numbers from its own history, field by
-    field, so every field is described here:
+    Every field:
 
     dictations      number of entries
     words           sum of "words"
@@ -266,10 +248,6 @@ def stats(entries, today=None, top=5, here=""):
     active_days     number of distinct days with words
     saved_seconds   time saved against typing at TYPING_WPM words a minute:
                     int(max(0, words * 60 / TYPING_WPM - seconds))
-    by_source       {"pc": {...}, "phone": {...}}, each with dictations, words
-                    and seconds (rounded to 0.1); a source without entries has zeros
-    by_device       [{"source", "device", "dictations", "words", "seconds"}],
-                    one per (source, device), most words first
     """
     today = today or date.today()
     week_start = today - timedelta(days=today.weekday())     # Monday
@@ -277,8 +255,6 @@ def stats(entries, today=None, top=5, here=""):
     seconds = 0.0
     per_app = Counter()
     active_days = set()
-    by_source = {s: {"dictations": 0, "words": 0, "seconds": 0.0} for s in SOURCES}
-    by_device = {}
     for e in entries:
         when = _when(e)
         if when is None:
@@ -295,18 +271,7 @@ def stats(entries, today=None, top=5, here=""):
         if w:
             active_days.add(day)
         per_app[e.get("app") or ""] += w
-        src = source_of(e)
-        for bucket in (by_source[src],
-                       by_device.setdefault((src, device_of(e, here)),
-                                            {"dictations": 0, "words": 0, "seconds": 0.0})):
-            bucket["dictations"] += 1
-            bucket["words"] += w
-            bucket["seconds"] += secs
     current, longest = _streaks(active_days, today)
-    for b in list(by_source.values()) + list(by_device.values()):
-        b["seconds"] = round(b["seconds"], 1)
-    devices = [dict(source=src, device=dev, **b) for (src, dev), b in by_device.items()]
-    devices.sort(key=lambda d: (-d["words"], d["source"], d["device"]))
     return {
         "dictations": len(entries),
         "words": total,
@@ -319,6 +284,4 @@ def stats(entries, today=None, top=5, here=""):
         "seconds": round(seconds, 1),
         "active_days": len(active_days),
         "saved_seconds": int(max(0.0, total * 60 / TYPING_WPM - seconds)),
-        "by_source": by_source,
-        "by_device": devices,
     }

@@ -87,20 +87,15 @@ def test_stats_words_wpm_streaks_and_top_apps():
     assert history.stats(entries[:-1], today=today)["streak"] == 5
     # a gap ends it
     assert history.stats(entries[:-2], today=today)["streak"] == 0
-    empty = {"dictations": 0, "words": 0, "seconds": 0.0}
     assert history.stats([], today=today) == {"dictations": 0, "words": 0, "words_today": 0, "words_week": 0,
                                               "wpm": 0, "streak": 0, "longest_streak": 0, "top_apps": [],
-                                              "seconds": 0.0, "active_days": 0, "saved_seconds": 0,
-                                              "by_source": {"pc": empty, "phone": empty}, "by_device": []}
+                                              "seconds": 0.0, "active_days": 0, "saved_seconds": 0}
     # the newer fields for the same entries
     assert s["seconds"] == 60.0 and s["active_days"] == 8
     assert s["saved_seconds"] == 0        # 40.5 s of typing against 60 s spoken: nothing saved
-    assert s["by_source"]["pc"] == {"dictations": 8, "words": 27, "seconds": 60.0}
-    assert s["by_device"] == [{"source": "pc", "device": history.computer_name(), "dictations": 8,
-                               "words": 27, "seconds": 60.0}]
 
 
-def test_source_and_device_and_the_split_by_them():
+def test_source_and_device_are_kept_and_counted():
     today = date(2026, 11, 7)
     here = history.make_entry("eins zwei drei vier", "x", 3.0, now=datetime(2026, 11, 7, 9, tzinfo=TZ))
     assert (here["source"], here["device"]) == ("pc", history.computer_name())
@@ -109,19 +104,9 @@ def test_source_and_device_and_the_split_by_them():
     laptop = history.make_entry("sieben", "x", 1.0, source="pc", device="Ben",
                                 now=datetime(2026, 11, 6, 10, tzinfo=TZ))
     assert history.make_entry("x", "x", 1, source="tablet")["source"] == "pc"      # unknown -> this PC's
-    s = history.stats([here, phone, laptop], today=today, here=history.computer_name())
-    assert s["by_source"] == {"pc": {"dictations": 2, "words": 5, "seconds": 4.0},
-                              "phone": {"dictations": 1, "words": 2, "seconds": 2.0}}
-    assert [(d["source"], d["device"], d["words"]) for d in s["by_device"]] == [
-        ("pc", history.computer_name(), 4), ("phone", "Anna", 2), ("pc", "Ben", 1)]
+    s = history.stats([here, phone, laptop], today=today)
     assert s["words"] == 7 and s["active_days"] == 2
     assert s["saved_seconds"] == int(7 * 60 / 40 - 6.0)          # 10.5 s typing against 6 s spoken -> 4
-    entries = [here, phone, laptop]
-    me = history.computer_name()
-    assert history.from_where(entries, history.FILTER_HERE, me) == [here]
-    assert history.from_where(entries, history.FILTER_PHONES, me) == [phone]
-    assert history.from_where(entries, history.FILTER_COMPUTERS, me) == [laptop]
-    assert history.from_where(entries, history.FILTER_ALL, me) == entries
 
 
 def test_old_lines_without_source_or_device_read_as_this_pcs(tmp_path):
@@ -132,7 +117,5 @@ def test_old_lines_without_source_or_device_read_as_this_pcs(tmp_path):
     got = history.load({"history_days": -1}, path=path)
     assert got == [old]
     assert history.source_of(got[0]) == "pc" and history.device_of(got[0], "MYPC") == "MYPC"
-    assert history.from_where(got, history.FILTER_HERE, "MYPC") == got
-    s = history.stats(got, today=date(2026, 11, 7), here="MYPC")
-    assert s["by_device"] == [{"source": "pc", "device": "MYPC", "dictations": 1, "words": 3, "seconds": 4.0}]
+    s = history.stats(got, today=date(2026, 11, 7))
     assert s["words"] == 3 and s["dictations"] == 1
