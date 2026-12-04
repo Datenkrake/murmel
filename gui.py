@@ -68,6 +68,7 @@ MODIFIER_KEYS = ("ctrl", "ctrl_l", "ctrl_r", "alt", "alt_l", "alt_r", "shift", "
 TOLERATED_KEYS = frozenset(core.KEY_MAP["super"]) | frozenset(core.KEY_MAP["shift"])
 
 CAPS_SETTLE_S = 0.15  # wait before reading Caps Lock after a change
+TRAILING_S = 0.15     # audio still recorded after the hotkey is released (was 0.25)
 
 SILENT_PEAK = 300    # out of 32768; below this a recording is silence, speech is in the thousands
 TOO_SHORT_S = 0.5    # a recording shorter than this cannot hold a word
@@ -3515,7 +3516,7 @@ class MainWindow(QMainWindow):
         # Short trailing buffer: PipeWire has ~50-100ms input latency and
         # people typically finish the last syllable *after* they release the
         # hotkey. Without this the last word tends to get clipped.
-        time.sleep(0.25)
+        time.sleep(TRAILING_S)
         audio = self.recorder.finish(take)
         if audio is None:
             core.log.warning("no audio captured (mic delivered no frames)")
