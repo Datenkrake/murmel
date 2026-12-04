@@ -172,9 +172,6 @@ DE = {
     "Microphone: {err}": "Mikrofon: {err}",
     "Transcribing...": "Erkenne...",
     "No audio captured — check the microphone": "Kein Audio aufgenommen — Mikrofon prüfen",
-    "microphone was silent": "Mikrofon war stumm",
-    "no speech recognised": "keine Sprache erkannt",
-    "Nothing transcribed ({secs}s) — {why}": "Nichts erkannt ({secs}s) — {why}",
     "Error: {msg}": "Fehler: {msg}",
     "Murmel keeps running in the background and still reacts to its key. "
     "Its icon in the notification area brings the window back; Quit is in the "
@@ -227,7 +224,6 @@ DE = {
         "Kleinschreibung egal, auch offline. \"#\" beginnt einen Kommentar.",
 
     # --- Failed recordings, download progress --------------------------------
-    "too short": "zu kurz",
     " — recording kept in {dir}": " — Aufnahme behalten in {dir}",
     "Model": "Modell",
     "{n} s": "{n} s",
@@ -263,7 +259,6 @@ DE = {
     "History": "Verlauf",
     "History and statistics": "Verlauf und Statistik",
     "Nothing dictated yet": "Noch nichts diktiert",
-    "Copied to the clipboard": "In die Zwischenablage kopiert",
     "Murmel — History": "Murmel — Verlauf",
     "The history is switched off in Settings; nothing is stored.":
         "Der Verlauf ist in den Einstellungen ausgeschaltet; es wird nichts gespeichert.",

@@ -1543,15 +1543,17 @@ class MainWindow(QMainWindow):
         core.log.info("transcribed %.1fs audio, peak %d, %d chars in %.2fs (%d pieces during the take)",
                       secs, peak, len(text or ""), time.monotonic() - t0, live.pieces if live else 0)
         if not text:
+            # No notification: a dead microphone shows as a flat line in the pill.
             # Peak is out of 32768; a live mic with speech is in the thousands.
             if secs < TOO_SHORT_S:
-                why = tr("too short")
+                why = "too short"
             elif peak < SILENT_PEAK:
-                why = tr("microphone was silent")
+                why = "microphone was silent"
             else:
-                why = tr("no speech recognised")
+                why = "no speech recognised"
                 core.keep_failed_audio(audio)
-            self.bridge.error.emit(tr("Nothing transcribed ({secs}s) — {why}", secs=f"{secs:.1f}", why=why))
+            core.log.info("nothing transcribed (%.1fs): %s", secs, why)
+            self.bridge.transcribed.emit("")
             return
         # On one line: a line break would be an Enter in a console and send half a sentence.
         text = " ".join(text.split())
@@ -1597,7 +1599,6 @@ class MainWindow(QMainWindow):
             core.notify(tr("Nothing dictated yet"), timeout_ms=2500)
             return
         QApplication.clipboard().setText(text)
-        core.notify(tr("Copied to the clipboard"), timeout_ms=1500)
 
     def open_history(self):
         if self._history_win is None:
