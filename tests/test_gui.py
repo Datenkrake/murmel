@@ -192,12 +192,44 @@ def test_up_to_five_hotkeys_are_saved_without_repeats(app):
     boxes = dlg.extra_key_boxes
     assert len(boxes) == core.MAX_HOTKEYS - 1 and dlg.values()["extra_keys"] == ["mic_key", "f9"]
     # the filled fields and one empty one show, the rest wait
-    assert [not b.isHidden() for b in boxes] == [True, True, True, False]
+    assert [not r.isHidden() for r in dlg.extra_key_rows] == [True, True, True, False]
     boxes[2].setCurrentIndex(boxes[2].findData("alt"))          # the main hotkey again: left out
     boxes[3].setCurrentIndex(boxes[3].findData("f9"))           # twice: once
     assert dlg.values()["extra_keys"] == ["mic_key", "f9"]
     dlg.paste_key_box.setCurrentIndex(dlg.paste_key_box.findData("f9"))
     assert dlg.values()["paste_last_key"] == ""                  # a hotkey cannot paste too
+
+
+def test_each_hotkey_holds_or_toggles_on_its_own(app):
+    cfg = dict(core.DEFAULT_CONFIG, key="alt", extra_keys=["mic_key", "caps_lock"], mode="ptt",
+               key_modes={"mic_key": "toggle"})
+    assert [core.key_mode(cfg, k) for k in ("alt", "mic_key", "caps_lock")] == ["ptt", "toggle", "toggle"]
+    dlg = gui.SettingsDialog(cfg)
+    modes = [dlg.mode_boxes[b] for b in [dlg.key_box] + dlg.extra_key_boxes]
+    assert [m.currentData() for m in modes[:3]] == ["ptt", "toggle", "toggle"]
+    assert not modes[3].isEnabled()                              # no key there: nothing to choose
+    modes[0].setCurrentIndex(modes[0].findData("toggle"))
+    modes[2].setCurrentIndex(modes[2].findData("ptt"))           # Caps Lock held, if one wants
+    v = dlg.values()
+    assert v["key_modes"] == {"alt": "toggle", "mic_key": "toggle", "caps_lock": "ptt"}
+    assert v["mode"] == "toggle"                                 # the main key's, for the rest
+    box = dlg.extra_key_boxes[2]
+    box.setCurrentIndex(box.findData("f9"))                      # a new key starts as "mode" says
+    assert modes[3].isEnabled() and modes[3].currentData() == "ptt"
+
+
+def test_the_pressed_hotkey_decides_hold_or_toggle(window):
+    window.cfg = dict(window.cfg, key="alt", extra_keys=["f9"], mode="ptt", key_modes={"f9": "toggle"})
+    window.start_listener()
+    window._hotkey_name = lambda: "alt"         # the tests' dummy keys all look alike
+    window.on_press()
+    assert window.recording_active and not window._session_toggle    # held
+    window._discard_take()
+    window.recording_active = False
+    window.key_held = False
+    window._hotkey_name = lambda: "f9"
+    window.on_press()
+    assert window.recording_active and window._session_toggle        # toggles
 
 
 def test_any_hotkey_starts_a_dictation(window):

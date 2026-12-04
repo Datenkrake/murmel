@@ -262,37 +262,30 @@ class SettingsDialog(QDialog):
         self._section(self.form, tr("Dictation"))
         self.key_box = QComboBox()
         for k in core.KEY_MAP:
-            if not core.IS_LINUX and k in core.EVDEV_ONLY_KEYS:
-                continue
             self.key_box.addItem(k.upper().replace("_", " "), k)
         i = self.key_box.findData(cfg.get("key", core.DEFAULT_CONFIG["key"]))
         self.key_box.setCurrentIndex(max(i, 0))
-        self.form.addRow(tr("Hotkey:"), self.key_box)
+        # Each hotkey holds or toggles on its own (core.key_mode).
+        self.mode_boxes = {}
+        self.form.addRow(tr("Hotkey:"), self._with_mode(self.key_box))
         # More keys that do the same, for keys only some keyboards have. A
         # further field shows once the one before it holds a key.
         extra = [k for k in (cfg.get("extra_keys") or []) if k in core.KEY_MAP]
         self.extra_key_boxes = []
+        self.extra_key_rows = []
         for i in range(core.MAX_HOTKEYS - 1):
             box = QComboBox()
             box.addItem(tr("None"), "")
             for k in core.KEY_MAP:
-                if not core.IS_LINUX and k in core.EVDEV_ONLY_KEYS:
-                    continue
                 box.addItem(k.upper().replace("_", " "), k)
             box.setCurrentIndex(max(box.findData(extra[i] if i < len(extra) else ""), 0))
-            box.setToolTip(tr("Another hotkey that works just like the first, for example the\n"
-                              "microphone key of a Keychron keyboard (MIC KEY)."))
+            box.setToolTip(tr("Another hotkey, for example the microphone key of a\n"
+                              "Keychron keyboard (MIC KEY)."))
             box.currentIndexChanged.connect(self._update_extra_key_rows)
-            self.form.addRow(tr("Also with:"), box)
+            row = self._with_mode(box)
+            self.form.addRow(tr("Also with:"), row)
             self.extra_key_boxes.append(box)
-
-
-        self.mode_box = QComboBox()
-        self.mode_box.addItem(tr("Push-to-talk (hold key)"), "ptt")
-        self.mode_box.addItem(tr("Toggle (tap to start, tap to stop)"), "toggle")
-        i = self.mode_box.findData(cfg.get("mode", "ptt"))
-        self.mode_box.setCurrentIndex(max(i, 0))
-        self.form.addRow(tr("Mode:"), self.mode_box)
+            self.extra_key_rows.append(row)
 
         self._section(self.form, tr("Speech recognition"))
         self.provider_box = QComboBox()
@@ -474,6 +467,38 @@ class SettingsDialog(QDialog):
         label.setStyleSheet(theme.caption_css())
         return label
 
+    def _with_mode(self, key_box):
+        """The hotkey field with its own choice next to it: hold or toggle."""
+        mode = QComboBox()
+        mode.addItem(tr("Hold"), "ptt")
+        mode.addItem(tr("Toggle"), "toggle")
+        mode.setToolTip(tr("Hold: speak while the key is down, let go to insert.\n"
+                           "Toggle: tap to start, tap again to insert."))
+        self.mode_boxes[key_box] = mode
+
+        def follow_key():
+            k = key_box.currentData()
+            mode.setEnabled(bool(k))
+            if k:
+                mode.setCurrentIndex(max(mode.findData(core.key_mode(self.cfg, k)), 0))
+        key_box.currentIndexChanged.connect(follow_key)
+        follow_key()
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(key_box, 1)
+        h.addWidget(mode)
+        return row
+
+    def _key_modes(self):
+        """Hold or toggle of every chosen hotkey, by its name."""
+        out = {}
+        for box in [self.key_box] + self.extra_key_boxes:
+            k = box.currentData()
+            if k and k not in out:
+                out[k] = self.mode_boxes[box].currentData()
+        return out
+
     def _chosen_hotkeys(self):
         """The hotkeys chosen in the dialog, main one first, as core.hotkeys gives them."""
         return core.hotkeys({"key": self.key_box.currentData(),
@@ -482,25 +507,22 @@ class SettingsDialog(QDialog):
     def _update_extra_key_rows(self):
         """The fields for more hotkeys: every one that holds a key, and one empty one after them."""
         show_next = True
-        for box in self.extra_key_boxes:
+        for box, row in zip(self.extra_key_boxes, self.extra_key_rows):
             has_key = bool(box.currentData())
-            self._show(box, has_key or show_next)
+            self._show(row, has_key or show_next)
             show_next = has_key
-
 
     @staticmethod
     def _key_choice(current):
         box = QComboBox()
         box.addItem(tr("None"), "")
         for k in core.KEY_MAP:
-            if k in MODIFIER_KEYS or (not core.IS_LINUX and k in core.EVDEV_ONLY_KEYS):
+            if k in MODIFIER_KEYS:
                 continue
             box.addItem(k.upper().replace("_", " "), k)
         box.setCurrentIndex(max(box.findData(current or ""), 0))
         return box
 
-    # ------------------------------------------------------------------ Bot
-    # ------------------------------------------------------------------ Circle
     # ------------------------------------------------------------------ Written text
     def on_provider_changed(self):
         # Persist edits to the previously-shown provider's key (if any) before
@@ -645,7 +667,8 @@ class SettingsDialog(QDialog):
             "provider":              pid,
             "api_key":               self._keys.get("groq", ""),
             "openai_api_key":        self._keys.get("openai", ""),
-            "mode":                  self.mode_box.currentData(),
+            "key_modes":             self._key_modes(),
+            "mode":                  self._key_modes().get(self.key_box.currentData(), "ptt"),
             "key":                   self.key_box.currentData(),
             "model":                 self.model_box.currentData(),
             "threshold":             float(self.threshold_box.value()),
@@ -1223,13 +1246,14 @@ class MainWindow(QMainWindow):
         self._preload_local_if_needed()
 
     def update_info(self):
-        mode_name = tr("Push-to-talk") if self.cfg["mode"] == "ptt" else tr("Toggle")
         thr = float(self.cfg.get("threshold", 0.0))
         thr_str = tr("     Min hold: {thr}s", thr=f"{thr:.1f}") if thr > 0 else ""
         # The parts of the line, set apart by dots instead of runs of spaces.
+        keys = " / ".join(
+            f"{k.upper().replace('_', ' ')} ({tr('Hold') if core.key_mode(self.cfg, k) == 'ptt' else tr('Toggle')})"
+            for k in core.hotkeys(self.cfg))
         self.info_label.setText(re.sub(r"\s{3,}", INFO_SEPARATOR, tr(
-            "Mode: {mode}     Hotkey: {key}     Model: {model}{thr}{pol}",
-            mode=mode_name, key=" / ".join(k.upper().replace("_", " ") for k in core.hotkeys(self.cfg)), model=self.cfg["model"], thr=thr_str, pol="",
+            "Hotkey: {key}     Model: {model}{thr}", key=keys, model=self.cfg["model"], thr=thr_str,
         )).strip(" ·"))
 
     def retranslate(self):
@@ -1280,7 +1304,9 @@ class MainWindow(QMainWindow):
         if not keys:
             return
         self._target_keys = keys
-        caps_keys = core.KEY_MAP["caps_lock"] if "caps_lock" in core.hotkeys(self.cfg) else set()
+        # Keys that toggle (tap to start, tap to stop); the others are held.
+        toggle_keys = set().union(*(core.KEY_MAP[n] for n in core.hotkeys(self.cfg)
+                                    if core.key_mode(self.cfg, n) == "toggle"))
         paste_keys = core.KEY_MAP.get(self.cfg.get("paste_last_key") or "", set())
         copy_keys = core.KEY_MAP.get(self.cfg.get("copy_last_key") or "", set())
 
@@ -1292,7 +1318,7 @@ class MainWindow(QMainWindow):
                 what = route_key(k, self._target_keys, self.recorder.recording, paste_keys, copy_keys)
                 if what == "hotkey":
                     self._last_hotkey = k
-                    self.bridge.hotkey_press.emit(k in caps_keys)
+                    self.bridge.hotkey_press.emit(k in toggle_keys)
                 elif what == "cancel":
                     self.bridge.cancel.emit()
                 elif what == "tolerated":
@@ -1312,7 +1338,7 @@ class MainWindow(QMainWindow):
                 return
             try:
                 if k in self._target_keys:
-                    self.bridge.hotkey_release.emit(k in caps_keys)
+                    self.bridge.hotkey_release.emit(k in toggle_keys)
             except Exception:
                 pass
 
@@ -1327,15 +1353,18 @@ class MainWindow(QMainWindow):
         self.recording_active = False
         self.start_listener()
 
-    def on_press(self, toggle_key=False):
-        """toggle_key: Caps Lock, which toggles also when the mode is push-to-talk."""
+    def on_press(self, toggle_key=None):
+        """toggle_key: the key pressed toggles (core.key_mode); else it is
+        held. None: as set for the hotkey the listener saw last."""
+        if toggle_key is None:
+            toggle_key = core.key_mode(self.cfg, self._hotkey_name()) == "toggle"
         if self.key_held:
             return
         self.key_held = True
         self.combo = False
         self.press_time = time.monotonic()
         stopping = self.recording_active and self._session_toggle
-        toggle = stopping or toggle_key or self.cfg["mode"] != "ptt"
+        toggle = stopping or toggle_key
         self._press_toggle = toggle
         core.log.info("hotkey %s down (%s)", self._hotkey_name(),
                       "stop" if stopping else "toggle" if toggle else "hold")

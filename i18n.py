@@ -146,7 +146,12 @@ DE = {
     "Push-to-talk": "Push-to-talk",
     "Toggle": "Umschalten",
     "     Min hold: {thr}s": "     Mindestens halten: {thr}s",
-    "Mode: {mode}     Hotkey: {key}     Model: {model}{thr}{pol}": "Modus: {mode}     Hotkey: {key}     Modell: {model}{thr}{pol}",
+    "Hotkey: {key}     Model: {model}{thr}": "Hotkey: {key}     Modell: {model}{thr}",
+    "Hold": "Halten",
+    "Hold: speak while the key is down, let go to insert.\nToggle: tap to start, tap again to insert.":
+        "Halten: sprechen, solange die Taste gedrückt ist, loslassen fügt ein.\nUmschalten: tippen startet, nochmal tippen fügt ein.",
+    "Another hotkey, for example the microphone key of a\nKeychron keyboard (MIC KEY).":
+        "Ein weiterer Hotkey, zum Beispiel die Mikrofontaste einer\nKeychron-Tastatur (MIC KEY).",
     "Cancelled (combo)": "Abgebrochen (Tastenkombination)",
     "Recording cancelled after {held}s — another key or mouse button was pressed":
         "Aufnahme nach {held}s abgebrochen — eine andere Taste oder Maustaste wurde gedrückt",

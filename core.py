@@ -171,7 +171,8 @@ DEFAULT_CONFIG = {
     "provider":              FRESH_PROVIDER,
     "api_key":               "",   # Groq key (kept name for backward compat)
     "openai_api_key":        "",   # OpenAI key
-    "mode":                  "ptt",
+    "mode":                  "ptt",    # hold (ptt) or toggle, for every hotkey without its own in key_modes
+    "key_modes":             {},       # hotkey name -> "ptt" | "toggle"; Caps Lock toggles unless set here
     "key":                   "ctrl",   # hold Ctrl (either one); shortcuts with it cancel
     "extra_keys":            [],       # more hotkeys that do the same (up to MAX_HOTKEYS in all), e.g.
                                        # the Keychron mic key next to a key every keyboard has
@@ -233,6 +234,22 @@ def hotkeys(cfg) -> list:
         if name and name in KEY_MAP and name not in out:
             out.append(name)
     return out[:MAX_HOTKEYS]
+
+
+KEY_MODES = ("ptt", "toggle")
+
+
+def key_mode(cfg, name) -> str:
+    """How a hotkey works: "ptt" (hold while speaking) or "toggle" (tap to
+    start, tap to stop). Its own choice in "key_modes"; without one Caps Lock
+    toggles (its light stays on, so it shows the recording) and every other
+    key follows "mode"."""
+    m = (cfg.get("key_modes") or {}).get(name)
+    if m in KEY_MODES:
+        return m
+    if name == "caps_lock":
+        return "toggle"
+    return "toggle" if cfg.get("mode") == "toggle" else "ptt"
 
 
 def load_config():
