@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/hero.svg" width="100%" alt="Murmel: a key is held, a milk-glass pill with waves listens, and the text appears in a notes window">
+</p>
+
 # Murmel
 
 **Hold a key, speak, and the text appears where you type.** Offline voice dictation for Linux (X11).
