@@ -173,3 +173,26 @@ def test_music_assistant_away_still_ducks_this_computer(monkeypatch, pulse):
 def test_without_a_token_music_assistant_is_not_used():
     duck.configure({"music_assistant_url": "http://ma:8095", "music_assistant_token": ""})
     assert duck._ma is None
+
+
+def test_a_quick_take_restores_even_before_music_assistant_reports_the_duck(ma, monkeypatch):
+    real = ma.__call__
+
+    def stale(command, **args):                  # players/get still shows the volume from before
+        if command == "players/get":
+            return dict(real(command, **args), volume_level=25)
+        return real(command, **args)
+    monkeypatch.setattr(duck, "_ma_call", stale)
+    duck.duck("lower")
+    duck.restore()
+    duck.wait()
+    assert ma.players["spiel"]["volume_level"] == 25 and not duck._saved
+
+
+def test_a_volume_changed_by_hand_on_the_speaker_is_kept(ma):
+    duck.duck("lower")
+    duck.wait()
+    ma.players["spiel"]["volume_level"] = 40
+    duck.restore()
+    duck.wait()
+    assert ma.players["spiel"]["volume_level"] == 40

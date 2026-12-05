@@ -135,7 +135,9 @@ def _restore_ma(saved):
         if was.get("mute"):
             if p.get("volume_muted"):
                 _ma_call("players/cmd/volume_mute", player_id=pid, muted=False)
-        elif p.get("volume_level") == was["set"]:
+        # Music Assistant reports a new volume a moment after the command: right
+        # after the duck it may still show the old one. Either means untouched.
+        elif p.get("volume_level") in (was["set"], was["volume"]):
             _ma_call("players/cmd/volume_set", player_id=pid, volume_level=was["volume"])
 
 
