@@ -10,7 +10,8 @@ which Murmel records from. The copy can hold:
 - a speaker elsewhere in the room: room.py plays the same Music Assistant
   stream into REFERENCE, in sync through Sendspin.
 
-The canceller's own output goes to a silent sink: the copy is never heard.
+The canceller's own output (the copy, passed on) is connected nowhere: it is
+never heard. (A sink of its own inside the child kept every node local.)
 Off, or when Murmel ends (even by a crash: the child dies with it), all of it
 is gone and nothing else is touched.
 
@@ -29,17 +30,7 @@ CONF = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "murmel-echo-cancel.c
 # Noise suppression and gain control are for calls; for recognition they cost
 # more than they bring. The extended filter and the delay estimate let it find
 # a speaker across the room, about 100 ms behind its copy.
-_BASE = """context.spa-libs = {
-  audio.convert.* = audioconvert/libspa-audioconvert
-  support.*       = support/libspa-support
-}
-context.objects = [
-  { factory = adapter
-    args = { factory.name = support.null-audio-sink node.name = murmel.silent
-             node.description = "Murmel (internal, silent)" media.class = Audio/Sink
-             audio.position = [ FL FR ] priority.session = 0 priority.driver = 0 } }
-]
-context.modules = [
+_BASE = """context.modules = [
   { name = libpipewire-module-rt flags = [ ifexists nofail ] }
   { name = libpipewire-module-protocol-native }
   { name = libpipewire-module-client-node }
@@ -55,8 +46,7 @@ context.modules = [
                        node.description = "Murmel: microphone without other sound" }
       sink.props = { node.name = @REFERENCE@ priority.session = 0
                      node.description = "Murmel (internal): sound to take out of the microphone" }
-      playback.props = { node.name = murmel.echo-cancel.playback target.object = murmel.silent
-                         node.dont-reconnect = true }
+      playback.props = { node.name = murmel.echo-cancel.playback node.autoconnect = false }
     }
   }
 @PC@]
