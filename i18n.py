@@ -145,8 +145,10 @@ DE = {
     "Optional: {label}": "Optional: {label}",
     "Push-to-talk": "Push-to-talk",
     "Toggle": "Umschalten",
-    "     Min hold: {thr}s": "     Mindestens halten: {thr}s",
-    "Hotkey: {key}     Model: {model}{thr}": "Hotkey: {key}     Modell: {model}{thr}",
+    "Min hold: {thr}s": "Mindestens halten: {thr}s",
+    "Hold to talk, let go to insert.": "Halten und sprechen, loslassen fügt ein.",
+    "Tap to start, tap again to insert.": "Tippen startet, nochmal tippen fügt ein.",
+    "Offline": "Offline",
     "Hold": "Halten",
     "Privacy": "Privatsphäre",
     "Everything Murmel keeps stays on this computer. With the local model,\nyour voice and your words never leave it.":

@@ -14,7 +14,7 @@ from PyQt6.QtGui import (QAction, QColor, QFont, QFontMetrics, QIcon,
                          QPainter, QPixmap)
 from PyQt6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
-    QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel,
+    QDialogButtonBox, QDoubleSpinBox, QFrame, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
     QPushButton, QRadioButton, QScrollArea, QSizePolicy, QSpinBox, QSystemTrayIcon, QTableWidget,
     QTableWidgetItem, QTabWidget, QTextEdit, QVBoxLayout, QWidget,
@@ -179,12 +179,11 @@ class SettingsDialog(QDialog):
         self.setMinimumWidth(640)
         self.cfg = dict(cfg)
 
-        # Two pages: what everybody sets once (General) and the knobs only
-        # some people need (Advanced).
-        self.form = QFormLayout()        # General
-        self.adv_form = QFormLayout()    # Advanced
-        for f in (self.form, self.adv_form):
-            f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        # Three pages: what everybody sets once (General), what is kept
+        # (Privacy) and the knobs only some people need (Advanced). Each
+        # section is a card with a form of its own (_card_form).
+        self._forms = []
+        self._general_cards, self._privacy_cards, self._advanced_cards = [], [], []
         self._build_general_rows()
         self._build_advanced_rows()
 
@@ -207,8 +206,18 @@ class SettingsDialog(QDialog):
             b.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(self.tabs)
+        sp = theme.SPACE
+        layout.setContentsMargins(sp["xl"], sp["xl"], sp["xl"], sp["l"] + 2)
+        layout.setSpacing(sp["m"])
+        heading = QLabel(tr("Settings"))
+        heading.setStyleSheet(theme.heading_css(theme.TYPE["display"], 700))
+        layout.addWidget(heading)
+        layout.addWidget(self.tabs, 1)
         layout.addWidget(buttons)
+        for f in self._forms:
+            theme.mute_form_labels(f)
+        for cards in (self._general_cards, self._privacy_cards, self._advanced_cards):
+            theme.align_forms([f for f in self._forms if f.card in cards])
         screen = self.screen().availableGeometry() if self.screen() else None
         self.resize(700, min(780, screen.height() - 60) if screen else 780)
 
@@ -232,12 +241,29 @@ class SettingsDialog(QDialog):
         area.setWidget(page)
         return area
 
+    def _card_form(self, title="", note="", cards=None):
+        """A section: a card with its title, a note and a form for its rows."""
+        card = theme.Card(title, note)
+        form = theme.form_layout()
+        card.body.addLayout(form)
+        form.card = card
+        self._forms.append(form)
+        if cards is not None:
+            cards.append(card)
+        return form
+
     @staticmethod
-    def _section(form, text):
-        lbl = QLabel(text)
-        lbl.setObjectName("section")
-        form.addRow(lbl)
-        return lbl
+    def _page(cards=(), top=None):
+        """A page of cards, one under the other."""
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, theme.SPACE["xs"], theme.SPACE["s"], theme.SPACE["s"])
+        v.setSpacing(theme.SPACE["l"])
+        if top is not None:
+            v.addWidget(top)
+        for card in cards:
+            v.addWidget(card)
+        return page, v
 
     @staticmethod
     def _note(text, muted=True):
@@ -249,14 +275,15 @@ class SettingsDialog(QDialog):
 
     def _show(self, widget, on):
         """Show or hide a form row (field and label), whichever page it is on."""
-        for f in (self.form, self.adv_form, getattr(self, "pl_form", None)):
-            if f is not None and f.getWidgetPosition(widget)[0] >= 0:
+        for f in self._forms:
+            if f.getWidgetPosition(widget)[0] >= 0:
                 f.setRowVisible(widget, on)
                 return
 
     # ------------------------------------------------------------------ General
     def _build_general_rows(self):
         cfg = self.cfg
+        self.form = self._card_form(cards=self._general_cards)
         self.lang_box = QComboBox()
         for code, label in i18n.LANGUAGES:
             self.lang_box.addItem(label, code)
@@ -264,7 +291,7 @@ class SettingsDialog(QDialog):
         self.lang_box.setCurrentIndex(max(i, 0))
         self.form.addRow(tr("Language:"), self.lang_box)
 
-        self._section(self.form, tr("Dictation"))
+        self.form = self._card_form(tr("Dictation"), cards=self._general_cards)
         self.key_box = QComboBox()
         for k in core.KEY_MAP:
             self.key_box.addItem(k.upper().replace("_", " "), k)
@@ -316,7 +343,7 @@ class SettingsDialog(QDialog):
                                     "it can cut into your voice too: if words go missing, turn it off."))
         self.form.addRow("", self.echo_box)
 
-        self._section(self.form, tr("Speech recognition"))
+        self.form = self._card_form(tr("Speech recognition"), cards=self._general_cards)
         self.provider_box = QComboBox()
         # The offline model first, the cloud and server providers follow as "Optional".
         for pid, pdef in sorted(core.PROVIDERS.items(), key=lambda kv: not kv[1].get("is_local")):
@@ -379,7 +406,8 @@ class SettingsDialog(QDialog):
         self.hint = QLabel()
         self.hint.setWordWrap(True)
         self.hint.setOpenExternalLinks(True)
-        self.hint.setStyleSheet(f"color: {theme.TEXT_MUTED}; padding: 2px 0 6px 0;")
+        self.hint.setObjectName("cardNote")
+        self.form.card.body.addWidget(self.hint)
 
         self.vocab_edit = QPlainTextEdit(cfg.get("vocabulary", "") or "")
         self.vocab_edit.setPlaceholderText(tr("Jane Doe\nParakeet\nPost Gres -> PostgreSQL"))
@@ -411,35 +439,22 @@ class SettingsDialog(QDialog):
         self.samples_box.setCurrentIndex(max(self.samples_box.findData(int(cfg.get("word_samples_days", 0))), 0))
 
     def _build_general_page(self):
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.addLayout(self.form)
-        v.addWidget(self.hint)
-        f2 = QFormLayout()
-        f2.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self._section(f2, tr("Names and terms"))
-        f2.addRow(self._note(tr("Words and names Murmel should spell right. A misheard spelling is turned "
-                                "into the word in every dictation.")))
         import learn
+        terms = theme.Card(tr("Names and terms"), tr("Words and names Murmel should spell right. A misheard "
+                                                     "spelling is turned into the word in every dictation."))
         self.word_list = learn.WordList(self.vocab_edit, self._bonus)
-        f2.addRow(self.word_list)
-        v.addLayout(f2)
+        terms.body.addWidget(self.word_list)
+        page, v = self._page(self._general_cards + [terms])
         v.addStretch()
         return page
 
     # ------------------------------------------------------------------ Privacy
     def _build_privacy_page(self):
         """What Murmel keeps, where, and for how long; all of it on this computer."""
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.addWidget(self._note(tr("Everything Murmel keeps stays on this computer. With the local model,\n"
-                                  "your voice and your words never leave it."), muted=False))
-        f = QFormLayout()
-        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-
-        self._section(f, tr("Dictation history"))
-        f.addRow(self._note(tr("The text of each dictation with its time, program and window title, for\n"
-                               "the history window and its statistics. Off deletes it at once.")))
+        cards = self._privacy_cards
+        f = self._card_form(tr("Dictation history"), tr(
+            "The text of each dictation with its time, program and window title, for\n"
+            "the history window and its statistics. Off deletes it at once."), cards)
         row = QHBoxLayout()
         row.addWidget(self.history_box, 1)
         clear_history = QPushButton(tr("Delete now"))
@@ -447,9 +462,9 @@ class SettingsDialog(QDialog):
         row.addWidget(clear_history)
         f.addRow(tr("Keep history:"), row)
 
-        self._section(f, tr("Recordings of learned words"))
-        f.addRow(self._note(tr("The take of each word you teach Murmel, to check it again later.\n"
-                               "Learning works without them.")))
+        f = self._card_form(tr("Recordings of learned words"), tr(
+            "The take of each word you teach Murmel, to check it again later.\n"
+            "Learning works without them."), cards)
         row = QHBoxLayout()
         row.addWidget(self.samples_box, 1)
         clear_samples = QPushButton(tr("Delete now"))
@@ -457,15 +472,18 @@ class SettingsDialog(QDialog):
         row.addWidget(clear_samples)
         f.addRow(tr("Keep recordings:"), row)
 
-        self._section(f, tr("Never kept"))
-        f.addRow(self._note(tr("Your dictations as sound: a recording lives in memory only until its text\n"
-                               "is out. The log notes times and lengths, never what you said.")))
-        self._section(f, tr("Where"))
-        f.addRow(self._note(tr("History: {history}\nRecordings of learned words: {words}\n"
-                               "Settings and Names and terms: {config}\nLog: {log}",
-                               history=history.HISTORY_PATH, words=core.WORDS_DIR,
-                               config=core.CONFIG_PATH, log=core.LOG_PATH)))
-        v.addLayout(f)
+        self._card_form(tr("Never kept"), tr(
+            "Your dictations as sound: a recording lives in memory only until its text\n"
+            "is out. The log notes times and lengths, never what you said."), cards)
+        where = self._card_form(tr("Where"), tr(
+            "History: {history}\nRecordings of learned words: {words}\n"
+            "Settings and Names and terms: {config}\nLog: {log}",
+            history=history.HISTORY_PATH, words=core.WORDS_DIR,
+            config=core.CONFIG_PATH, log=core.LOG_PATH), cards)
+        where.card.note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        intro = self._note(tr("Everything Murmel keeps stays on this computer. With the local model,\n"
+                              "your voice and your words never leave it."), muted=False)
+        page, v = self._page(cards, top=intro)
         v.addStretch()
         return page
 
@@ -483,9 +501,7 @@ class SettingsDialog(QDialog):
         import os as _os
         cfg = self.cfg
         cpu_max = max(1, _os.cpu_count() or 1)
-        f = self.adv_form
-
-        self._section(f, tr("Dictation"))
+        f = self.adv_form = self._card_form(tr("Dictation"), cards=self._advanced_cards)
         self.threshold_box = QDoubleSpinBox()
         self.threshold_box.setRange(0.0, 5.0)
         self.threshold_box.setSingleStep(0.1)
@@ -524,7 +540,7 @@ class SettingsDialog(QDialog):
             self.learn_key_boxes.append(box)
             self.learn_key_rows.append(row)
 
-        self._section(f, tr("Music Assistant"))
+        f = self.adv_form = self._card_form(tr("Music Assistant"), cards=self._advanced_cards)
         self.ma_url_edit = QLineEdit(cfg.get("music_assistant_url", ""))
         self.ma_url_edit.setPlaceholderText("http://192.168.1.10:8095")
         self.ma_url_edit.setToolTip(tr("Speakers that play through Music Assistant are turned down\n"
@@ -535,7 +551,7 @@ class SettingsDialog(QDialog):
         self.ma_token_edit.setToolTip(tr("A long-lived token: in Music Assistant, Settings → your profile."))
         f.addRow(tr("Token:"), self.ma_token_edit)
 
-        self._section(f, tr("Speech recognition"))
+        f = self.adv_form = self._card_form(tr("Speech recognition"), cards=self._advanced_cards)
         self.local_threads_box = QSpinBox()
         self.local_threads_box.setRange(1, cpu_max)
         self.local_threads_box.setValue(int(cfg.get("local_stt_num_threads", min(4, cpu_max))))
@@ -548,10 +564,7 @@ class SettingsDialog(QDialog):
         f.addRow(self.adv_stt_none)
 
     def _build_advanced_page(self):
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.addWidget(self._note(tr("Settings most people never need to change.")))
-        v.addLayout(self.adv_form)
+        page, v = self._page(self._advanced_cards, top=self._note(tr("Settings most people never need to change.")))
         v.addStretch()
         v.addWidget(self._about_label())
         return page
@@ -898,12 +911,11 @@ def write_app_icon(path):
         f.write(header + b"".join(png for _, png in images))
 
 
-INFO_SEPARATOR = "   ·   "
-STATUS_STYLES = {
-    "ready":        (theme.SURFACE, theme.TEXT),
-    "recording":    (theme.SIGNAL, theme.INK),
-    "transcribing": (theme.WARN_SOFT, theme.WARN),
-    "error":        (theme.ERROR_SOFT, theme.ERROR),
+STATUS_COLOURS = {          # the state's words; its card takes the state's colours (theme)
+    "ready":        theme.TEXT,
+    "recording":    theme.SIGNAL_BRIGHT,
+    "transcribing": theme.WARN,
+    "error":        theme.ERROR,
 }
 
 
@@ -925,7 +937,7 @@ class StatusLabel(QLabel):
     def __init__(self, text=""):
         super().__init__()
         self._full, self._frame = "", ""
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.set_status(text, "")
 
@@ -985,8 +997,12 @@ class HistoryWindow(QWidget):
         self.setWindowIcon(make_app_icon())
         self.resize(780, 560)
 
+        theme.ground(self)
+        sp = theme.SPACE
         page = QWidget()
         v = QVBoxLayout(page)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(sp["m"])
         self.off_note = QLabel(tr("The history is switched off in Settings; nothing is stored."))
         self.off_note.setStyleSheet(f"color: {theme.ERROR};")
         v.addWidget(self.off_note)
@@ -996,31 +1012,41 @@ class HistoryWindow(QWidget):
         self.search.textChanged.connect(self._fill)
         v.addWidget(self.search)
         self.table = QTableWidget(0, 4)
+        self.table.setObjectName("cardTable")
         self.table.setHorizontalHeaderLabels([tr("Time"), tr("Program"), tr("Words"), tr("Text")])
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(36)
+        self.table.setShowGrid(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         head = self.table.horizontalHeader()
+        head.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        head.setHighlightSections(False)
         for col in range(3):
             head.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         head.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.itemSelectionChanged.connect(self._show_selected)
         v.addWidget(self.table, 3)
         self.meta = QLabel()
-        self.meta.setStyleSheet(f"color: {theme.TEXT_MUTED};")
+        self.meta.setStyleSheet(theme.caption_css())
         v.addWidget(self.meta)
         texts = QHBoxLayout()
+        texts.setSpacing(sp["l"])
         self.written = QPlainTextEdit()
         self.spoken = QPlainTextEdit()
         for label, box in ((tr("Written text"), self.written), (tr("As spoken"), self.spoken)):
             col = QVBoxLayout()
-            col.addWidget(QLabel(label))
+            col.setSpacing(sp["s"])
+            col.addWidget(theme.label(label.upper(), "overline"))
+            box.setObjectName("cardText")
             box.setReadOnly(True)
+            box.document().setDocumentMargin(sp["s"] + 2)
             col.addWidget(box)
             texts.addLayout(col)
         v.addLayout(texts, 2)
         buttons = QHBoxLayout()
+        buttons.setSpacing(sp["s"])
         self.copy_btn = QPushButton(tr("Copy written text"))
         self.copy_btn.clicked.connect(lambda: self._selected_do(lambda e: self.main.copy_last(e["text"])))
         self.copy_raw_btn = QPushButton(tr("Copy as spoken"))
@@ -1030,6 +1056,7 @@ class HistoryWindow(QWidget):
         self.insert_btn.setToolTip(tr("Hides this window and inserts the written text where the cursor was."))
         self.insert_btn.clicked.connect(self._insert_again)
         self.clear_btn = QPushButton(tr("Delete history"))
+        self.clear_btn.setObjectName("ghost")
         self.clear_btn.clicked.connect(self._clear)
         for b in (self.copy_btn, self.copy_raw_btn, self.insert_btn):
             buttons.addWidget(b)
@@ -1041,27 +1068,55 @@ class HistoryWindow(QWidget):
         self.tabs.addTab(page, tr("History"))
         self.tabs.addTab(self._build_stats_page(), tr("Statistics"))
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(sp["xl"], sp["xl"], sp["xl"], sp["xl"])
         layout.addWidget(self.tabs)
 
+    # The statistics as tiles, three in a row: (key, columns it spans).
+    STAT_TILES = (("words_today", 1), ("words_week", 1), ("words", 1), ("wpm", 1), ("dictations", 1),
+                  ("seconds", 1), ("streak", 1), ("longest_streak", 1), ("active_days", 1), ("saved_seconds", 3))
+
     def _build_stats_page(self):
+        from PyQt6.QtWidgets import QGridLayout
+        sp = theme.SPACE
         page = QWidget()
-        f = QFormLayout(page)
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, 0, sp["s"], sp["s"])
+        v.setSpacing(sp["l"])
+        grid = QGridLayout()
+        grid.setSpacing(sp["m"])
         self.stat_labels = {}
-        for key, label in (("words", tr("Words in total:")), ("words_today", tr("Words today:")),
-                           ("words_week", tr("Words this week:")), ("wpm", tr("Words per minute:")),
-                           ("streak", tr("Days in a row:")), ("longest_streak", tr("Longest run of days:")),
-                           ("dictations", tr("Dictations:")), ("seconds", tr("Minutes spoken:")),
-                           ("active_days", tr("Active days:")), ("saved_seconds", tr("Time saved:")),
-                           ("top_apps", tr("Top programs:"))):
-            lbl = QLabel()
-            lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            self.stat_labels[key] = lbl
-            f.addRow(label, lbl)
+        names = {"words_today": tr("Words today:"), "words_week": tr("Words this week:"),
+                 "words": tr("Words in total:"), "wpm": tr("Words per minute:"), "dictations": tr("Dictations:"),
+                 "seconds": tr("Minutes spoken:"), "streak": tr("Days in a row:"),
+                 "longest_streak": tr("Longest run of days:"), "active_days": tr("Active days:"),
+                 "saved_seconds": tr("Time saved:")}
+        at = 0
+        for key, span in self.STAT_TILES:
+            tile = theme.Card(pad="m")
+            tile.body.setSpacing(sp["xs"])
+            value = theme.label("", "statValue")
+            value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            if span > 1:
+                value.setStyleSheet(theme.heading_css(theme.TYPE["lead"], 600))
+                value.setWordWrap(True)
+            tile.body.addWidget(theme.label(names[key].rstrip(": "), "statLabel"))
+            tile.body.addWidget(value)
+            self.stat_labels[key] = value
+            grid.addWidget(tile, at // 3, at % 3, 1, span)
+            at += span
+        v.addLayout(grid)
+        top = theme.Card(tr("Top programs:").rstrip(": "), pad="m")
+        lbl = QLabel()
+        lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        top.body.addWidget(lbl)
+        self.stat_labels["top_apps"] = lbl
+        v.addWidget(top)
         self.stats_note = QLabel()
         self.stats_note.setWordWrap(True)
-        self.stats_note.setStyleSheet(f"color: {theme.TEXT_MUTED}; padding-top: 12px;")
-        f.addRow(self.stats_note)
-        return page
+        self.stats_note.setStyleSheet(theme.caption_css())
+        v.addWidget(self.stats_note)
+        v.addStretch()
+        return SettingsDialog._scroll(page)
 
     def refresh(self):
         try:
@@ -1160,7 +1215,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(core.APP_NAME)
-        self.resize(500, 380)
+        self.resize(540, 470)
         self.setWindowIcon(make_app_icon())
 
         self.cfg = core.load_config()
@@ -1205,64 +1260,86 @@ class MainWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
+        theme.ground(self)
         v = QVBoxLayout(central)
         sp = theme.SPACE
-        v.setContentsMargins(sp["xl"], sp["l"] + 2, sp["xl"], sp["xl"])
-        v.setSpacing(sp["m"])
+        v.setContentsMargins(sp["xl"] + 4, sp["xl"], sp["xl"] + 4, sp["xl"])
+        v.setSpacing(sp["l"])
 
+        # The name as in the README picture: bold, with the green dot up at its end.
         header = QHBoxLayout()
         header.setSpacing(sp["s"])
-        dot = QLabel()
-        dot.setFixedSize(10, 10)
-        dot.setStyleSheet(f"background: {theme.SIGNAL}; border-radius: 5px;")   # the brand's dot, as on the site
-        header.addWidget(dot)
-        header.addSpacing(2)
         title = QLabel(core.APP_NAME)
-        title.setStyleSheet(theme.heading_css(theme.TYPE["title"], 700))
-        header.addWidget(title)
+        title.setStyleSheet(theme.heading_css(theme.TYPE["display"] + 4, 700) + " letter-spacing: -0.5px;")
+        header.addWidget(title, 0, Qt.AlignmentFlag.AlignBottom)
+        dot = QLabel()
+        dot.setFixedSize(9, 9)
+        dot.setStyleSheet(f"background: {theme.SIGNAL}; border-radius: 4px;")   # the brand's dot
+        header.addWidget(dot, 0, Qt.AlignmentFlag.AlignTop)
         header.addStretch()
         self.history_btn = QPushButton(tr("History"))
+        self.history_btn.setObjectName("ghost")
         self.history_btn.clicked.connect(lambda: self.open_history())
-        header.addWidget(self.history_btn)
+        header.addWidget(self.history_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         self.settings_btn = QPushButton(tr("Settings"))
         self.settings_btn.clicked.connect(lambda: self.open_settings())
-        header.addWidget(self.settings_btn)
+        header.addWidget(self.settings_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         v.addLayout(header)
 
-        # A long info line wraps instead of widening the window (StatusLabel
-        # for the status above it).
+        # The state: the hotkeys as keys, the state big beside them, how the key works under it.
+        self.status_card = theme.Card(pad="xl")
+        row = QHBoxLayout()
+        row.setSpacing(sp["xl"])
+        self.key_caps = QHBoxLayout()
+        self.key_caps.setSpacing(sp["s"])
+        row.addLayout(self.key_caps)
+        words = QVBoxLayout()
+        words.setSpacing(sp["xs"])
+        words.addStretch()
+        # StatusLabel: a long text gets a smaller font instead of widening the window.
         self.status_label = StatusLabel(tr("Ready"))
-        v.addWidget(self.status_label)
+        words.addWidget(self.status_label)
+        self.key_hint = theme.label("", "cardNote")
+        self.key_hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        words.addWidget(self.key_hint)
+        words.addStretch()
+        row.addLayout(words, 1)
+        self.status_card.body.addLayout(row)
+        v.addWidget(self.status_card)
 
-        self.info_label = QLabel()
-        self.info_label.setStyleSheet(theme.caption_css())
-        self.info_label.setWordWrap(True)
-        self.info_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        v.addWidget(self.info_label)
+        # Model and minimum hold as chips under the card.
+        self.info_chips = QHBoxLayout()
+        self.info_chips.setSpacing(sp["s"])
+        v.addLayout(self.info_chips)
         v.addSpacing(sp["xs"])
 
-        self.last_label = QLabel(tr("Last transcription:"))
-        self.last_label.setStyleSheet(theme.caption_css(theme.TEXT_MUTED))
-        v.addWidget(self.last_label)
-        # The last dictation can be changed here and copied with the button
-        # below it, at the end of the row of how text is inserted.
-        self.last = QTextEdit()
-        self.last.setAcceptRichText(False)
-        self.last.setMaximumHeight(110)
-        # The space around the text inside the field, not as padding, so
-        # the scroll bar runs along the field's edge instead of in the text.
-        self.last.setStyleSheet(f"QTextEdit {{ font-size: {theme.TYPE['lead']}px; padding: 0; }}"
-                                f" QScrollBar:vertical {{ margin: {sp['s']}px 3px {sp['s']}px 0; }}")
-        self.last.document().setDocumentMargin(sp["s"] + 2)
-        v.addWidget(self.last)
+        # The last dictation can be changed here and copied with the button above it.
+        last_head = QHBoxLayout()
+        self.last_label = theme.label(tr("Last transcription:").rstrip(": ").upper(), "overline")
+        last_head.addWidget(self.last_label)
+        last_head.addStretch()
         self.copy_last_btn = QPushButton(tr("Copy"))
+        self.copy_last_btn.setObjectName("ghost")
         self.copy_last_btn.setIcon(theme.icon("copy"))
         self.copy_last_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy_last_btn.clicked.connect(self._copy_last_field)
+        last_head.addWidget(self.copy_last_btn)
+        v.addLayout(last_head)
+        v.addSpacing(-sp["s"])
+        self.last = QTextEdit()
+        self.last.setObjectName("cardText")
+        self.last.setAcceptRichText(False)
+        self.last.setMinimumHeight(84)
+        self.last.setMaximumHeight(120)
+        # The space around the text inside the field, not as padding, so
+        # the scroll bar runs along the field's edge instead of in the text.
+        self.last.document().setDocumentMargin(sp["m"] + 2)
+        v.addWidget(self.last)
 
         # How the text reaches the focused window; applies to the next dictation.
         output_row = QHBoxLayout()
-        self.output_label = QLabel(tr("Insert text by:"))
+        output_row.setSpacing(sp["l"])
+        self.output_label = theme.label(tr("Insert text by:"), "formLabel")
         output_row.addWidget(self.output_label)
         self.paste_radio = QRadioButton(tr("Paste"))
         self.type_radio = QRadioButton(tr("Type keys"))
@@ -1273,6 +1350,7 @@ class MainWindow(QMainWindow):
         self.paste_radio.toggled.connect(self.on_output_method_changed)
         output_row.addWidget(self.paste_radio)
         output_row.addWidget(self.type_radio)
+        output_row.addStretch()
         self.space_check = QCheckBox(tr("Space after"))
         self.space_check.setToolTip(tr(
             "Adds a space after each dictation, so the next one does not\n"
@@ -1281,10 +1359,9 @@ class MainWindow(QMainWindow):
         self.space_check.setChecked(self.cfg.get("trailing_space", True))
         self.space_check.toggled.connect(self.on_trailing_space_changed)
         output_row.addWidget(self.space_check)
-        output_row.addStretch()
-        output_row.addWidget(self.copy_last_btn)
         v.addLayout(output_row)
         self._set_output_tooltips()
+        self.last.setFocus()             # not the first button, which would look chosen
 
         v.addStretch()
 
@@ -1386,15 +1463,34 @@ class MainWindow(QMainWindow):
         self._preload_local_if_needed()
 
     def update_info(self):
-        thr = float(self.cfg.get("threshold", 0.0))
-        thr_str = tr("     Min hold: {thr}s", thr=f"{thr:.1f}") if thr > 0 else ""
-        # The parts of the line, set apart by dots instead of runs of spaces.
-        keys = " / ".join(
+        """The hotkeys as keys in the state card, how the main one works under
+        the state, the model (and the minimum hold) as chips below."""
+        keys = core.hotkeys(self.cfg)
+        while self.key_caps.count():
+            w = self.key_caps.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        for k in keys[:3]:
+            self.key_caps.addWidget(theme.KeyCap(k.upper().replace("_", " ")))
+        hold = bool(keys) and core.key_mode(self.cfg, keys[0]) == "ptt"
+        self.key_hint.setText(tr("Hold to talk, let go to insert.") if hold
+                              else tr("Tap to start, tap again to insert."))
+        self.key_hint.setToolTip(" / ".join(
             f"{k.upper().replace('_', ' ')} ({tr('Hold') if core.key_mode(self.cfg, k) == 'ptt' else tr('Toggle')})"
-            for k in core.hotkeys(self.cfg))
-        self.info_label.setText(re.sub(r"\s{3,}", INFO_SEPARATOR, tr(
-            "Hotkey: {key}     Model: {model}{thr}", key=keys, model=self.cfg["model"], thr=thr_str,
-        )).strip(" ·"))
+            for k in keys))
+        while self.info_chips.count():
+            w = self.info_chips.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        pdef = core.PROVIDERS.get(self.cfg.get("provider"), {})
+        chips = [tr("Offline") if pdef.get("is_local") else tr(pdef.get("label", "")) if pdef else "",
+                 self.cfg.get("model", "")]
+        thr = float(self.cfg.get("threshold", 0.0))
+        if thr > 0:
+            chips.append(tr("Min hold: {thr}s", thr=f"{thr:.1f}"))
+        for text in filter(None, chips):
+            self.info_chips.addWidget(theme.label(text, "chip"))
+        self.info_chips.addStretch()
 
     def retranslate(self):
         """The UI language changed in Settings: redo the main window's texts.
@@ -1405,7 +1501,7 @@ class MainWindow(QMainWindow):
         if self._history_win is not None:
             self._history_win.close()
             self._history_win = None      # built again, in the new language, when next opened
-        self.last_label.setText(tr("Last transcription:"))
+        self.last_label.setText(tr("Last transcription:").rstrip(": ").upper())
         self.output_label.setText(tr("Insert text by:"))
         self.paste_radio.setText(tr("Paste"))
         self.type_radio.setText(tr("Type keys"))
@@ -1872,13 +1968,16 @@ class MainWindow(QMainWindow):
                                          self.copy_last_btn.setText(tr("Copy"))))
 
     def set_status(self, state, msg):
-        bg, fg = STATUS_STYLES.get(state, STATUS_STYLES["ready"])
-        sp = theme.SPACE
-        self.status_label.set_status(msg,
-            f"padding: {sp['xl'] + 4}px;"
-            f" border-radius: {theme.RADIUS['panel']}px; background: {bg}; color: {fg};"
-            f" border: 1px solid {theme.LINE_STRONG if state == 'ready' else bg};"
-        )
+        fg = STATUS_COLOURS.get(state, theme.TEXT)
+        self.status_label.set_status(msg, f"color: {fg}; background: transparent;")
+        if self.status_card.property("state") != state:
+            self.status_card.setProperty("state", state)          # the card's colours (theme)
+            self.status_card.style().unpolish(self.status_card)
+            self.status_card.style().polish(self.status_card)
+        for i in range(self.key_caps.count()):
+            cap = self.key_caps.itemAt(i).widget()
+            if cap is not None:
+                cap.set_pressed(state == "recording")
         if self.tray:
             self.tray.setToolTip(f"{core.APP_NAME} — {msg}")
         self._sync_capslock(state == "recording")
