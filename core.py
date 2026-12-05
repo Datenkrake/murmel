@@ -182,6 +182,10 @@ DEFAULT_CONFIG = {
     # only once it has been down this long alone: a shortcut with it (Alt+Tab)
     # never ducks. 0 = duck at once. Edits to config.json apply at the next press.
     "duck_delay_ms":         200,
+    # Ducked sound glides down over duck_fade_ms and back up after the take
+    # over duck_fade_up_ms, instead of jumping. 0 = at once.
+    "duck_fade_ms":          300,
+    "duck_fade_up_ms":       500,
     "output_method":         "paste",  # how the text reaches the window: paste | type (key presses)
     "trailing_space":        True,  # a space after each dictation, so the next one does not stick to it
     "pill":                  "bottom",  # the animated pill while dictating: bottom | top | off
@@ -325,8 +329,9 @@ def load_config():
 
 
 DUCK_DELAY_MAX_MS = 1000
+DUCK_FADE_MAX_MS = 3000
 # Settings a hand edit of config.json changes while Murmel runs (reread_settings).
-LIVE_SETTINGS = ("duck_delay_ms",)
+LIVE_SETTINGS = ("duck_delay_ms", "duck_fade_ms", "duck_fade_up_ms")
 
 
 def _migrate(saved):
@@ -336,16 +341,28 @@ def _migrate(saved):
         saved.setdefault("duck_delay_ms", saved.pop("hold_delay_ms"))
 
 
+def _seconds(cfg, name, max_ms) -> float:
+    """A setting in ms, as seconds within 0..max_ms; no number gives the default."""
+    try:
+        ms = float(cfg.get(name, DEFAULT_CONFIG[name]))
+    except (TypeError, ValueError):
+        ms = DEFAULT_CONFIG[name]
+    if ms != ms:   # NaN
+        ms = DEFAULT_CONFIG[name]
+    return min(max(ms, 0.0), max_ms) / 1000.0
+
+
 def duck_delay(cfg) -> float:
     """Seconds a held hotkey must be down alone before the other sound is
-    ducked (duck_delay_ms), 0..DUCK_DELAY_MAX_MS; no number gives the default."""
-    try:
-        ms = float(cfg.get("duck_delay_ms", DEFAULT_CONFIG["duck_delay_ms"]))
-    except (TypeError, ValueError):
-        ms = DEFAULT_CONFIG["duck_delay_ms"]
-    if ms != ms:   # NaN
-        ms = DEFAULT_CONFIG["duck_delay_ms"]
-    return min(max(ms, 0.0), DUCK_DELAY_MAX_MS) / 1000.0
+    ducked (duck_delay_ms)."""
+    return _seconds(cfg, "duck_delay_ms", DUCK_DELAY_MAX_MS)
+
+
+def duck_fade(cfg) -> tuple:
+    """Seconds the ducked sound takes to go down and to come back up
+    (duck_fade_ms, duck_fade_up_ms)."""
+    return (_seconds(cfg, "duck_fade_ms", DUCK_FADE_MAX_MS),
+            _seconds(cfg, "duck_fade_up_ms", DUCK_FADE_MAX_MS))
 
 
 _config_seen = {}   # path -> mtime of config.json when reread_settings last looked

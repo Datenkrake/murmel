@@ -69,8 +69,12 @@ Recording starts the moment the hotkey goes down (with 0.5 s from just before). 
 turned down only once a held hotkey has been down alone for a moment (`duck_delay_ms`, 200 ms by
 default, 0 = at once; *Settings → Advanced → Wait before ducking*), so a shortcut with it, such as
 Alt+Tab or Alt+Shift, never touches the sound; its take is thrown away. Keys set to *Toggle* turn
-the sound down at once. The value can also be changed by hand in `config.json` (an older
-`hold_delay_ms` is taken over); it applies at the next press, no restart needed.
+the sound down at once. The sound then glides down rather than jumping (`duck_fade_ms`, 300 ms)
+and back up after the take (`duck_fade_up_ms`, 500 ms; *Settings → Advanced → Ducking fade*,
+0 = at once); a take that ends while it is still going down brings it back up from there. Both
+apply to this computer's streams and to the room you are in alike; muting is not faded. These
+values can also be changed by hand in `config.json` (an older `hold_delay_ms` is taken over);
+they apply at the next press, no restart needed.
 
 Esc throws a recording away; so does any other key or click while a held hotkey is down (a
 shortcut such as Ctrl+C), and a hold shorter than the minimum under *Settings → Advanced* is

@@ -58,8 +58,10 @@ def window(app, monkeypatch, tmp_path):
     monkeypatch.setattr(gui, "_make_listener", lambda *a, **kw: FakeListener())
     monkeypatch.setattr(core, "active_window", lambda: ("notepad", "Untitled"))
     ducks = []                                       # never the real sound of the machine
-    monkeypatch.setattr(gui.duck, "duck", lambda mode: ducks.append(mode))
-    monkeypatch.setattr(gui.duck, "restore", lambda: ducks.append("restore"))
+    fades = []
+    monkeypatch.setattr(gui.duck, "duck", lambda mode, fade=0.0: (ducks.append(mode), fades.append(fade)))
+    monkeypatch.setattr(gui.duck, "restore", lambda fade=0.0: (ducks.append("restore"), fades.append(fade)))
+    monkeypatch.setattr(gui.duck, "stop_fade", lambda: ducks.append("stop"))
     monkeypatch.setattr(gui.duck, "recover", lambda: None)
     monkeypatch.setattr(gui.echo, "start", lambda: False)        # never a real canceller
     typed = []
@@ -72,7 +74,7 @@ def window(app, monkeypatch, tmp_path):
     monkeypatch.setattr(core, "transcribe", fake_transcribe)
     monkeypatch.setattr(core, "Recorder", FakeRecorder)
     win = gui.MainWindow()
-    win.typed, win.transcribed, win.ducks = typed, transcribed, ducks
+    win.typed, win.transcribed, win.ducks, win.fades = typed, transcribed, ducks, fades
     yield win
     win.hide()
 
@@ -648,7 +650,7 @@ def test_a_held_hotkey_records_at_once_and_ducks_only_after_the_delay(window, ap
     assert wait_for(lambda: window.ducks == ["lower"], app, timeout=2)
     window.on_release()
     assert wait_for(lambda: window.typed == ["Hallo Welt, das ist ein Test. "], app)
-    assert window.ducks == ["lower", "restore"]
+    assert window.ducks == ["lower", "stop", "restore"]                # a fade down stops, then up
 
 
 def test_a_shortcut_within_the_delay_never_ducks_and_is_thrown_away(window, app):
@@ -730,12 +732,47 @@ def test_a_hand_edit_of_the_delay_applies_at_the_next_press(window, app, monkeyp
     assert window.cfg["duck_delay_ms"] == 0 and window.cfg["key"] == "alt"   # only this setting
 
 
+def test_the_fade_times_go_to_the_duck_and_the_restore(window, app):
+    held_alt(window, 0)
+    window.cfg.update(duck_fade_ms=120, duck_fade_up_ms=640)
+    window.on_press()
+    window.on_release()
+    assert wait_for(lambda: "restore" in window.ducks, app)
+    assert window.ducks == ["lower", "stop", "restore"] and window.fades == [0.12, 0.64]
+
+
+def test_a_shortcut_after_the_duck_fades_straight_back_up(window, app):
+    held_alt(window, 0)
+    window.cfg.update(duck_fade_ms=400, duck_fade_up_ms=300)
+    window.on_press()
+    window._last_other = "tab"
+    window.bridge.other_press.emit()
+    app.processEvents()
+    assert window.ducks == ["lower", "restore"] and window.fades == [0.4, 0.3]
+    assert window.transcribed == []
+
+
+def test_a_hand_edit_of_the_fade_applies_at_the_next_press(window, app, monkeypatch, tmp_path):
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(core, "CONFIG_PATH", path)
+    held_alt(window, 0)
+    path.write_text(json.dumps({"duck_fade_ms": 0, "duck_fade_up_ms": 900}))
+    window.on_press()
+    window.on_release()
+    assert wait_for(lambda: "restore" in window.ducks, app)
+    assert window.fades == [0, 0.9]
+
+
 def test_settings_save_the_duck_delay(app):
     dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, duck_delay_ms=250))
     assert dlg.values()["duck_delay_ms"] == 250
     dlg.duck_delay_box.setValue(175)
     assert dlg.values()["duck_delay_ms"] == 175
     assert "hold_delay_ms" not in dlg.values()
+    assert (dlg.values()["duck_fade_ms"], dlg.values()["duck_fade_up_ms"]) == (300, 500)
+    dlg.duck_fade_box.setValue(0)
+    dlg.duck_fade_up_box.setValue(800)
+    assert (dlg.values()["duck_fade_ms"], dlg.values()["duck_fade_up_ms"]) == (0, 800)
 
 
 def test_a_hand_edit_survives_murmel_saving_for_something_else(window, monkeypatch, tmp_path):

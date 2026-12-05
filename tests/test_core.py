@@ -183,6 +183,14 @@ def test_duck_delay_in_seconds_within_bounds():
     assert core.duck_delay({"duck_delay_ms": None}) == core.duck_delay({})
 
 
+def test_duck_fade_down_and_up_in_seconds_within_bounds():
+    down, up = core.duck_fade({})
+    assert 0.2 <= down <= 0.5 and 0.2 <= up <= 0.6
+    assert core.duck_fade({"duck_fade_ms": 0, "duck_fade_up_ms": "750"}) == (0, 0.75)
+    assert core.duck_fade({"duck_fade_ms": 99999, "duck_fade_up_ms": -1}) == (core.DUCK_FADE_MAX_MS / 1000, 0)
+    assert core.duck_fade({"duck_fade_ms": "slow", "duck_fade_up_ms": None}) == core.duck_fade({})
+
+
 def test_load_config_takes_hold_delay_over_as_duck_delay(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "CONFIG_PATH", tmp_path / "config.json")
     core.CONFIG_PATH.write_text(json.dumps({"provider": "local", "hold_delay_ms": 350}))

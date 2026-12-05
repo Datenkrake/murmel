@@ -21,7 +21,8 @@ take turns the room down to N instead. After IDLE_S without a take, Murmel
 leaves the group again. When a grouped room is turned down, Murmel's copy
 goes down by the same share: the canceller then sees no change to adjust to.
 
-Everything here that talks to Music Assistant runs on duck.py's worker thread.
+Everything here that talks to Music Assistant runs on duck.py's threads, one
+call at a time: before_take on its planner while the worker waits for it.
 """
 import os
 import socket

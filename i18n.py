@@ -84,6 +84,17 @@ DE = {
         "den Ton, wie er ist, und wird verworfen. 0 = sofort. Tasten auf „Umschalten“\n"
         "senken den Ton immer sofort.",
     "Wait before ducking:": "Warten vor dem Leiserstellen:",
+    "Ducked sound glides down over the first time and back up after the\n"
+    "take over the second, instead of jumping. 0 = at once. A take that\n"
+    "ends while the sound is going down brings it back up from there.\n"
+    "Muting is never faded.":
+        "Leiser gestellter Ton gleitet in der ersten Zeit hinunter und nach der\n"
+        "Aufnahme in der zweiten wieder hinauf, statt zu springen. 0 = sofort. Endet\n"
+        "die Aufnahme, während er noch leiser wird, geht er von dort wieder hinauf.\n"
+        "Stummschalten wird nie überblendet.",
+    "Ducking fade:": "Überblenden beim Leiserstellen:",
+    "down": "leiser",
+    "up": "lauter",
     "Test API key": "API-Key testen",
     "Written text": "Schrifttext",
     "{label} API key:": "{label} API-Key:",

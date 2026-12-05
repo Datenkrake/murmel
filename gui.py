@@ -535,11 +535,7 @@ class SettingsDialog(QDialog):
             "taps and shortcuts don't transcribe."
         ))
         f.addRow(tr("Min hold to send:"), self.threshold_box)
-        self.duck_delay_box = QSpinBox()
-        self.duck_delay_box.setRange(0, core.DUCK_DELAY_MAX_MS)
-        self.duck_delay_box.setSingleStep(25)
-        self.duck_delay_box.setSuffix(" ms")
-        self.duck_delay_box.setValue(round(core.duck_delay(cfg) * 1000))
+        self.duck_delay_box = self._ms_box(core.DUCK_DELAY_MAX_MS, core.duck_delay(cfg))
         self.duck_delay_box.setToolTip(tr(
             "A held hotkey records at once, but lowers other sound only after it has\n"
             "been down this long on its own. A shortcut with it (Alt+Tab) leaves the\n"
@@ -547,6 +543,20 @@ class SettingsDialog(QDialog):
             "lower the sound at once."
         ))
         f.addRow(tr("Wait before ducking:"), self.duck_delay_box)
+        down, up = core.duck_fade(cfg)
+        self.duck_fade_box = self._ms_box(core.DUCK_FADE_MAX_MS, down)
+        self.duck_fade_up_box = self._ms_box(core.DUCK_FADE_MAX_MS, up)
+        fade_tip = tr("Ducked sound glides down over the first time and back up after the\n"
+                      "take over the second, instead of jumping. 0 = at once. A take that\n"
+                      "ends while the sound is going down brings it back up from there.\n"
+                      "Muting is never faded.")
+        fades = QHBoxLayout()
+        for label, box in ((tr("down"), self.duck_fade_box), (tr("up"), self.duck_fade_up_box)):
+            box.setToolTip(fade_tip)
+            fades.addWidget(QLabel(label))
+            fades.addWidget(box)
+        fades.addStretch()
+        f.addRow(tr("Ducking fade:"), fades)
 
         # Single keys for the last dictation; the hotkey system knows no combos.
         self.paste_key_box = self._key_choice(cfg.get("paste_last_key", ""))
@@ -747,6 +757,15 @@ class SettingsDialog(QDialog):
             show_next = has_key
 
     @staticmethod
+    def _ms_box(max_ms, seconds):
+        box = QSpinBox()
+        box.setRange(0, max_ms)
+        box.setSingleStep(25)
+        box.setSuffix(" ms")
+        box.setValue(round(seconds * 1000))
+        return box
+
+    @staticmethod
     def _key_choice(current):
         box = QComboBox()
         box.addItem(tr("None"), "")
@@ -921,6 +940,8 @@ class SettingsDialog(QDialog):
             "model":                 self.model_box.currentData(),
             "threshold":             float(self.threshold_box.value()),
             "duck_delay_ms":         int(self.duck_delay_box.value()),
+            "duck_fade_ms":          int(self.duck_fade_box.value()),
+            "duck_fade_up_ms":       int(self.duck_fade_up_box.value()),
             "vocabulary":            self.vocab_edit.toPlainText().strip(),
             "hotword_bonus":         {w: b for w, b in self._bonus.items()
                                       if w in core.parse_vocabulary(self.vocab_edit.toPlainText())[0]},
@@ -1832,7 +1853,13 @@ class MainWindow(QMainWindow):
         return core.duck_delay(self.cfg)
 
     def _duck(self):
-        duck.duck(self.cfg.get("duck", "lower"))
+        core.reread_settings(self.cfg, core.LIVE_SETTINGS)
+        duck.duck(self.cfg.get("duck", "lower"), core.duck_fade(self.cfg)[0])
+
+    def _restore_sound(self):
+        """Other sound back up, from wherever a fade down got to. Also from
+        the transcribing thread: the settings were read again at the press."""
+        duck.restore(core.duck_fade(self.cfg)[1])
 
     def _duck_after_delay(self, press):
         """The duck delay ran out: a take whose hotkey is still held alone
@@ -1981,6 +2008,7 @@ class MainWindow(QMainWindow):
         # Transcription takes a while, so it runs on a worker thread and the
         # status updates immediately from the main thread.
         self._release_t = time.monotonic()
+        duck.stop_fade()                # a fade down still going stops here; back up after the trailing audio
         self.set_status("transcribing", tr("Transcribing..."))
         # Detach here, on the GUI thread: the take now belongs to the worker,
         # so pressing the hotkey again right away starts a fresh recording
@@ -1996,7 +2024,7 @@ class MainWindow(QMainWindow):
         if live is not None:
             live.cancel()
         self.recorder.finish(self.recorder.detach())
-        duck.restore()
+        self._restore_sound()
 
     def _stop_and_transcribe_worker(self, take, live=None, learn=False):
         # The window that has the focus now is the one that gets the text
@@ -2008,7 +2036,7 @@ class MainWindow(QMainWindow):
         # hotkey. Without this the last word tends to get clipped.
         time.sleep(max(0.0, TRAILING_S - (time.monotonic() - t)))
         audio = self.recorder.finish(take)
-        duck.restore()                  # after the trailing audio: the sound comes back at once
+        self._restore_sound()           # after the trailing audio: the sound comes back now
         if audio is None:
             if live is not None:
                 live.cancel()

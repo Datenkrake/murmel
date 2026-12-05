@@ -1,5 +1,6 @@
 """Other sound turned down during a take (duck.py), against a fake pactl."""
 import json
+import time
 
 import pytest
 
@@ -11,6 +12,7 @@ class FakePulse:
 
     def __init__(self, streams):
         self.streams = streams          # index -> {"volume": [..], "mute": bool}
+        self.set = {}                   # index -> each volume set, first channel
 
     def __call__(self, *args, out=False):
         if args[:3] == ("-f", "json", "list"):
@@ -20,6 +22,7 @@ class FakePulse:
         cmd, index, *rest = args
         if cmd == "set-sink-input-volume":
             self.streams[int(index)]["volume"] = [int(v) for v in rest]
+            self.set.setdefault(int(index), []).append(int(rest[0]))
         elif cmd == "set-sink-input-mute":
             self.streams[int(index)]["mute"] = rest[0] == "1"
 
@@ -112,7 +115,7 @@ class FakeMA:
     """Music Assistant players behind players/all, players/get and the commands Murmel sends."""
 
     def __init__(self, players):
-        self.players, self.sent = players, []
+        self.players, self.sent, self.levels = players, [], {}
 
     def __call__(self, command, **args):
         self.sent.append(command)
@@ -130,6 +133,7 @@ class FakeMA:
             return dict(p)
         if command == "players/cmd/volume_set":
             p["volume_level"] = args["volume_level"]
+            self.levels.setdefault(args["player_id"], []).append(args["volume_level"])
         elif command == "players/cmd/volume_mute":
             p["volume_muted"] = args["muted"]
 
@@ -344,3 +348,116 @@ def test_cancel_out_alone_never_turns_a_settled_room_down(mass, monkeypatch):
     take()
     assert mass.players["spiel"]["volume_level"] == 60
     done()
+
+
+# --- fading ----------------------------------------------------------------------
+
+def test_lower_fades_down_and_back_up_in_steps(pulse):
+    duck.duck("lower", fade=0.1)
+    duck.wait()
+    down = pulse.set[7]
+    assert len(down) >= 3 and down == sorted(down, reverse=True) and down[-1] == 10000
+    assert pulse.streams[7]["volume"] == [10000, 10000]
+    pulse.set.clear()
+    duck.restore(fade=0.1)
+    duck.wait()
+    up = pulse.set[7]
+    assert len(up) >= 3 and up == sorted(up) and up[-1] == 50000
+    assert pulse.streams[7]["volume"] == [50000, 50000] and not duck.STATE.exists()
+
+
+def test_no_fade_sets_each_volume_once(pulse):
+    duck.duck("lower", fade=0)
+    duck.wait()
+    duck.restore(fade=0)
+    duck.wait()
+    assert pulse.set[7] == [10000, 50000]
+
+
+def test_a_take_that_ends_mid_fade_comes_back_up_from_where_it_got(pulse):
+    duck.duck("lower", fade=0.4)
+    time.sleep(0.1)                                     # part way down
+    duck.restore(fade=0.05)
+    duck.wait()
+    lowest = min(pulse.set[7])
+    assert 10000 < lowest < 50000                       # never all the way down
+    turn = pulse.set[7].index(lowest)
+    assert pulse.set[7][turn:] == sorted(pulse.set[7][turn:]) and pulse.set[7][-1] == 50000
+    assert pulse.streams[7]["volume"] == [50000, 50000] and not duck._saved
+
+
+def test_stop_fade_holds_the_volume_where_it_is_until_the_restore(pulse):
+    duck.duck("lower", fade=0.4)
+    time.sleep(0.1)
+    duck.stop_fade()
+    duck.wait()
+    held = pulse.streams[7]["volume"][0]
+    assert 10000 < held < 50000
+    duck.restore(fade=0)
+    duck.wait()
+    assert pulse.streams[7]["volume"] == [50000, 50000]
+
+
+def test_a_take_ended_before_its_duck_ran_changes_nothing(pulse):
+    duck.duck("lower", fade=0.1)
+    duck.stop_fade()
+    duck.wait()
+    assert 7 not in pulse.set
+    duck.restore(fade=0.1)
+    duck.wait()
+    assert pulse.streams[7]["volume"] == [50000, 50000]
+
+
+def test_a_volume_changed_by_hand_mid_take_is_kept_after_a_fade(pulse):
+    duck.duck("lower", fade=0.05)
+    duck.wait()
+    pulse.streams[7]["volume"] = [40000, 40000]
+    duck.restore(fade=0.05)
+    duck.wait()
+    assert pulse.streams[7]["volume"] == [40000, 40000]
+
+
+def test_the_room_fades_down_and_up_too(mass, pulse):
+    mass.players["spiel"]["volume_level"] = 40
+    in_room("duck", to=12)
+    duck.duck("off", fade=0.1)                              # this computer: left alone
+    duck.wait()
+    down = mass.levels["spiel"]
+    assert len(down) >= 3 and down == sorted(down, reverse=True) and down[-1] == 12
+    assert 7 not in pulse.set
+    mass.levels.clear()
+    duck.restore(fade=0.1)
+    duck.wait()
+    up = mass.levels["spiel"]
+    assert len(up) >= 3 and up == sorted(up) and up[-1] == 40
+
+
+def test_a_room_that_ends_mid_fade_comes_back_up_from_where_it_got(mass):
+    mass.players["spiel"]["volume_level"] = 60
+    in_room("duck", to=10)
+    duck.duck("off", fade=0.4)
+    time.sleep(0.12)
+    duck.restore(fade=0.05)
+    duck.wait()
+    levels = mass.levels["spiel"]
+    assert min(levels) > 10 and levels[-1] == 60 and mass.players["spiel"]["volume_level"] == 60
+
+
+def test_a_slow_music_assistant_does_not_hold_up_this_computers_sound(mass, pulse, monkeypatch):
+    import ma
+    real = mass.__call__
+
+    def slow(command, **args):
+        if command == "players/get":
+            time.sleep(0.3)
+        return real(command, **args)
+    monkeypatch.setattr(ma, "call", slow)
+    in_room("duck")
+    duck.duck("lower", fade=0)
+    time.sleep(0.1)
+    assert pulse.streams[7]["volume"] == [10000, 10000]     # already down ...
+    assert mass.players["spiel"]["volume_level"] == 25       # ... the room still being asked
+    duck.wait()
+    assert mass.players["spiel"]["volume_level"] == 12
+    duck.restore()
+    duck.wait()
