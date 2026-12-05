@@ -229,13 +229,20 @@ DE = {
     "Music Assistant can't be reached: {err}": "Music Assistant ist nicht erreichbar: {err}",
     "Music Assistant has no speakers.": "Music Assistant hat keine Lautsprecher.",
     "Nothing": "Nichts",
-    "Cancel it out": "Herausrechnen",
-    "Turn it down: lower (or mute) it during a take, as \"Other sound\" says.\n"
-    "Cancel it out: take its sound out of the microphone. The first take\n"
-    "after a while turns it down instead, while Murmel joins its group.":
-        "Leiser stellen: während einer Aufnahme leiser (oder stumm), wie es „Anderer Ton“ sagt.\n"
-        "Herausrechnen: seinen Ton aus dem Mikrofon herausrechnen. Die erste Aufnahme\n"
-        "nach einer Weile stellt ihn stattdessen leiser, während Murmel seiner Gruppe beitritt.",
+    "Turn down": "Leiser stellen",
+    "Cancel out": "Herausrechnen",
+    "Turn down + cancel": "Leiser + herausrechnen",
+    "to": "auf",
+    "Turn down: while you dictate, to the volume beside it, if it plays louder.\n"
+    "Cancel out: its sound is taken out of the microphone; the volume stays.\n"
+    "Turn down + cancel: both. Recommended: the canceller removes a quiet room\n"
+    "well, but over a loud one it can clip your voice. Turned down first, it never has to.":
+        "Leiser stellen: während du diktierst auf die Lautstärke daneben, wenn er lauter spielt.\n"
+        "Herausrechnen: sein Ton wird aus dem Mikrofon herausgerechnet; die Lautstärke bleibt.\n"
+        "Leiser + herausrechnen: beides. Empfohlen: Ein leiser Raum wird gut herausgerechnet,\n"
+        "über einem lauten kann die Stimme beschnitten werden. Erst leiser gestellt, passiert das nicht.",
+    "Music Assistant volume (0–100). A room that plays quieter is left as it is.":
+        "Lautstärke in Music Assistant (0–100). Ein Raum, der leiser spielt, bleibt, wie er ist.",
     "Address:": "Adresse:",
     "Token:": "Token:",
     "Speakers that play through Music Assistant are turned down\n"

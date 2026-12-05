@@ -228,16 +228,21 @@ def test_sound_settings_are_saved(app):
 
 def test_each_room_has_its_mode_and_one_is_where_you_are(app):
     cfg = dict(core.DEFAULT_CONFIG, room="spiel",
-               rooms={"spiel": {"name": "Spielzimmer", "mode": "cancel"}, "wohn": {"name": "Wohnzimmer", "mode": "off"}})
+               rooms={"spiel": {"name": "Spielzimmer", "mode": "both", "to": 14},
+                      "wohn": {"name": "Wohnzimmer", "mode": "off"}})
     dlg = gui.SettingsDialog(cfg)
     assert dlg.room_box.currentData() == "spiel"
-    assert {pid: box.currentData() for pid, (_, box) in dlg.room_mode_boxes.items()} == {"spiel": "cancel", "wohn": "off"}
+    rows = dlg.room_mode_boxes
+    assert {pid: (box.currentData(), to.value()) for pid, (_, box, to) in rows.items()} == \
+        {"spiel": ("both", 14), "wohn": ("off", 12)}
+    assert rows["spiel"][2].isEnabled() and not rows["wohn"][2].isEnabled()     # nothing to turn down to
     dlg._fill_rooms([("spiel", "Spielzimmer"), ("bad", "Bad")])        # what Music Assistant has now
-    dlg.room_mode_boxes["bad"][1].setCurrentIndex(1)
+    rows["bad"][1].setCurrentIndex(rows["bad"][1].findData("duck"))
+    rows["bad"][2].setValue(20)
     dlg.room_box.setCurrentIndex(dlg.room_box.findData("bad"))
     v = dlg.values()
-    assert v["room"] == "bad" and v["rooms"]["bad"] == {"name": "Bad", "mode": "duck"}
-    assert v["rooms"]["spiel"]["mode"] == "cancel"
+    assert v["room"] == "bad" and v["rooms"]["bad"] == {"name": "Bad", "mode": "duck", "to": 20}
+    assert v["rooms"]["spiel"] == {"name": "Spielzimmer", "mode": "both", "to": 14}
 
 
 def test_krake_picks_the_room(window):

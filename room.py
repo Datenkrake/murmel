@@ -1,18 +1,25 @@
 """The room you dictate in: one Music Assistant speaker, and what Murmel does about it.
 
-Each speaker has its own mode in the settings ("rooms"); one of them is the
-room you are in ("room", picked in Settings or in Krake's Murmel menu). Murmel
-acts on that room only, and only while it plays:
+Each speaker has its own mode and volume N in the settings ("rooms"); one of
+them is the room you are in ("room", picked in Settings or in Krake's Murmel
+menu). Murmel acts on that room only, and only while it plays:
 
 - "off": nothing.
-- "duck": turned down (or muted) during a take, like this computer's sound.
-- "cancel": its sound is taken out of the microphone. Murmel runs a Sendspin
-  player of its own that nobody hears (it plays into echo.REFERENCE). On the
-  first take while the room plays, Murmel joins it into the room's group, so
-  it gets the same music at the same moment as the speaker; the canceller
-  then has an exact copy to subtract. Joining takes about two seconds and the
-  canceller a few more to settle, so that first take ducks the room instead.
-  After IDLE_S without a take, Murmel leaves the group again.
+- "duck": if the room is louder than N, it is turned down to N during a take.
+- "cancel": its sound is taken out of the microphone; the volume stays.
+- "both": cancelled, and turned down to N during a take when it is louder.
+  In tests the canceller removed a quiet room well and a talking podcast in
+  the pauses, but clipped the voice speaking over a loud room: turned down
+  first, it never has to.
+
+Cancelling: Murmel runs a Sendspin player of its own that nobody hears (it
+plays into echo.REFERENCE). On the first take while the room plays, Murmel
+joins it into the room's group, so it gets the same sound at the same moment
+as the speaker; the canceller then has an exact copy to subtract. Joining
+takes about two seconds and the canceller a few more to settle, so that first
+take turns the room down to N instead. After IDLE_S without a take, Murmel
+leaves the group again. When a grouped room is turned down, Murmel's copy
+goes down by the same share: the canceller then sees no change to adjust to.
 
 Everything here that talks to Music Assistant runs on duck.py's worker thread.
 """
@@ -25,7 +32,8 @@ import core
 import echo
 import ma
 
-MODES = ("off", "duck", "cancel")
+MODES = ("off", "duck", "cancel", "both")
+DEFAULT_TO = 12         # "turn down to", when a room has none set
 NAME = f"Murmel ({socket.gethostname()})"
 SETTINGS_DIR = core.CONFIG_DIR / "sendspin"     # its own identity, not the one of `sendspin daemon`
 PORT = 8932
@@ -45,8 +53,21 @@ def selected(cfg):
     return pid, (mode if mode in MODES else "off")
 
 
+def turn_down_to(cfg) -> int:
+    """The volume the room you are in is turned down to (0..100)."""
+    r = (cfg.get("rooms") or {}).get(cfg.get("room") or "") or {}
+    try:
+        return max(0, min(100, int(r.get("to", DEFAULT_TO))))
+    except (TypeError, ValueError):
+        return DEFAULT_TO
+
+
+def cancels(mode) -> bool:
+    return mode in ("cancel", "both")
+
+
 def wants_player(cfg) -> bool:
-    return ma.configured() and selected(cfg)[1] == "cancel"
+    return ma.configured() and cancels(selected(cfg)[1])
 
 
 # -- Murmel's own Sendspin player ---------------------------------------------------
@@ -100,30 +121,40 @@ def _me():
 # -- a take ------------------------------------------------------------------------
 
 def before_take(cfg):
-    """At the start of a take: the room's player to duck this time (its
-    Music Assistant record), or None. Joins the room's group when its sound
-    is to be cancelled."""
+    """At the start of a take: what to turn down this time, as
+    [(player id, its volume now, the volume to set)]; empty for nothing.
+    Joins the room's group when its sound is to be cancelled."""
     global _linked, _last_take
     pid, mode = selected(cfg)
     if mode == "off" or not ma.configured():
-        return None
+        return []
     p = ma.call("players/get", player_id=pid)
     if not ma.playing(p):
-        return None
+        return []
+    to = turn_down_to(cfg)
+    volume = p.get("volume_level")
+    loud = isinstance(volume, int) and volume > to
     if mode == "duck":
-        return p
+        return [(pid, volume, to)] if loud else []
     _last_take = time.monotonic()
     leader = p.get("synced_to") or pid
     me = _me() if player_running() else None
-    if me is None:
-        return p                                    # no copy to be had: duck instead
+    if me is None:                                  # no copy to be had: turn it down instead
+        return [(pid, volume, to)] if loud else []
     members = (p if leader == pid else ma.call("players/get", player_id=leader)).get("group_members") or []
-    if _linked and _linked[0] == leader and me in members:
-        return p if time.monotonic() - _linked[1] < SETTLE_S else None
-    ma.call("players/cmd/set_members", target_player=leader, player_ids_to_add=[me])
-    _linked = (leader, time.monotonic())
-    core.log.info("joined %s's group for its copy", p.get("name"))
-    return p                                        # this take: still settling
+    if not (_linked and _linked[0] == leader and me in members):
+        ma.call("players/cmd/set_members", target_player=leader, player_ids_to_add=[me])
+        _linked = (leader, time.monotonic())
+        core.log.info("joined %s's group for its copy", p.get("name"))
+        return [(pid, volume, to)] if loud else []  # this take: the copy is not there yet
+    settling = time.monotonic() - _linked[1] < SETTLE_S
+    if not loud or (mode == "cancel" and not settling):
+        return []
+    plan = [(pid, volume, to)]
+    mine = ma.call("players/get", player_id=me).get("volume_level")
+    if isinstance(mine, int) and mine > 0:          # the copy down by the same share
+        plan.append((me, mine, max(0, round(mine * to / volume))))
+    return plan
 
 
 def maybe_leave(force=False):

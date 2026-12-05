@@ -564,7 +564,7 @@ class SettingsDialog(QDialog):
         f.addRow(tr("You are in:"), self.room_box)
         self.room_status = self._note("")
         f.addRow(self.room_status)
-        self.room_mode_boxes = {}           # player id -> (name, its mode box)
+        self.room_mode_boxes = {}           # player id -> (name, its mode box, its "to" volume)
         self._rooms_loaded.connect(self._fill_rooms)
         self._fill_rooms([(pid, r.get("name") or pid) for pid, r in (cfg.get("rooms") or {}).items()])
         if ma.configured():
@@ -635,16 +635,31 @@ class SettingsDialog(QDialog):
         for pid, name in found:
             if pid in self.room_mode_boxes:
                 continue
+            mine = modes.get(pid) or {}
             box = QComboBox()
             box.addItem(tr("Nothing"), "off")
-            box.addItem(tr("Turn it down"), "duck")
-            box.addItem(tr("Cancel it out"), "cancel")
-            box.setToolTip(tr("Turn it down: lower (or mute) it during a take, as \"Other sound\" says.\n"
-                              "Cancel it out: take its sound out of the microphone. The first take\n"
-                              "after a while turns it down instead, while Murmel joins its group."))
-            box.setCurrentIndex(max(box.findData((modes.get(pid) or {}).get("mode", "off")), 0))
-            self.room_form.addRow(name + ":", box)
-            self.room_mode_boxes[pid] = (name, box)
+            box.addItem(tr("Turn down"), "duck")
+            box.addItem(tr("Cancel out"), "cancel")
+            box.addItem(tr("Turn down + cancel"), "both")
+            box.setToolTip(tr("Turn down: while you dictate, to the volume beside it, if it plays louder.\n"
+                              "Cancel out: its sound is taken out of the microphone; the volume stays.\n"
+                              "Turn down + cancel: both. Recommended: the canceller removes a quiet room\n"
+                              "well, but over a loud one it can clip your voice. Turned down first, it never has to."))
+            box.setCurrentIndex(max(box.findData(mine.get("mode", "off")), 0))
+            to = QSpinBox()
+            to.setRange(0, 100)
+            to.setPrefix(tr("to") + " ")
+            to.setValue(int(mine.get("to", room.DEFAULT_TO)))
+            to.setToolTip(tr("Music Assistant volume (0–100). A room that plays quieter is left as it is."))
+            box.currentIndexChanged.connect(lambda _=0, b=box, t=to: t.setEnabled(b.currentData() != "off"))
+            to.setEnabled(box.currentData() != "off")
+            line = QWidget()
+            h = QHBoxLayout(line)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.addWidget(box, 1)
+            h.addWidget(to)
+            self.room_form.addRow(name + ":", line)
+            self.room_mode_boxes[pid] = (name, box, to)
             self.room_box.addItem(name, pid)
         self.room_box.setCurrentIndex(max(self.room_box.findData(self.cfg.get("room") or ""), 0))
 
@@ -865,8 +880,8 @@ class SettingsDialog(QDialog):
             "pill":                  self.pill_box.currentData(),
             "duck":                  self.duck_box.currentData(),
             "echo_cancel":           self.echo_box.isChecked(),
-            "rooms":                 {pid: {"name": name, "mode": box.currentData()}
-                                      for pid, (name, box) in self.room_mode_boxes.items()},
+            "rooms":                 {pid: {"name": name, "mode": box.currentData(), "to": to.value()}
+                                      for pid, (name, box, to) in self.room_mode_boxes.items()},
             "room":                  self.room_box.currentData(),
             "music_assistant_url":   self.ma_url_edit.text().strip(),
             "music_assistant_token": self.ma_token_edit.text().strip(),

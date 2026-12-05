@@ -145,7 +145,7 @@ def mass(monkeypatch, pulse):
     import ma
     import room
     fake = FakeMA({"spiel": speaker("spiel", "Spielzimmer"), "wohn": speaker("wohn", "Wohnzimmer", volume=40),
-                   "me": speaker("me", room.NAME, state="idle", volume=100)})
+                   "me": speaker("me", room.NAME, state="idle", volume=25)})
     monkeypatch.setattr(ma, "call", fake)
     monkeypatch.setattr(room, "_my_id", None)
     monkeypatch.setattr(room, "_linked", None)
@@ -154,9 +154,9 @@ def mass(monkeypatch, pulse):
     duck.configure({})
 
 
-def in_room(mode, where="spiel", **more):
-    duck.configure(dict({"music_assistant_url": "http://ma:8095/", "music_assistant_token": "t",
-                         "room": where, "rooms": {where: {"name": "x", "mode": mode}}}, **more))
+def in_room(mode, where="spiel", to=12):
+    duck.configure({"music_assistant_url": "http://ma:8095/", "music_assistant_token": "t",
+                    "room": where, "rooms": {where: {"name": "x", "mode": mode, "to": to}}})
 
 
 def take(mode="lower"):
@@ -173,7 +173,7 @@ def test_only_the_room_you_are_in_is_turned_down_and_back(mass, pulse):
     mass.players["wohn"]["playback_state"] = "playing"          # another room plays too
     in_room("duck")
     take()
-    assert mass.players["spiel"]["volume_level"] == 5 and mass.players["wohn"]["volume_level"] == 40
+    assert mass.players["spiel"]["volume_level"] == 12 and mass.players["wohn"]["volume_level"] == 40
     assert pulse.streams[7]["volume"] == [10000, 10000]          # this computer's sound as well
     done()
     assert mass.players["spiel"]["volume_level"] == 25 and pulse.streams[7]["volume"] == [50000, 50000]
@@ -194,12 +194,11 @@ def test_a_room_that_plays_nothing_is_left_alone(mass):
     assert "players/cmd/set_members" not in mass.sent and mass.players["spiel"]["volume_level"] == 25
 
 
-def test_a_muted_room_is_unmuted_after(mass):
-    in_room("duck")
-    take("mute")
-    assert mass.players["spiel"]["volume_muted"]
+def test_a_room_quieter_than_its_turn_down_volume_is_left_as_it_is(mass):
+    in_room("duck", to=30)
+    take()
+    assert mass.players["spiel"]["volume_level"] == 25 and "players/cmd/volume_set" not in mass.sent
     done()
-    assert not mass.players["spiel"]["volume_muted"]
 
 
 def test_cancel_joins_the_room_ducks_while_settling_then_leaves_it_alone(mass, monkeypatch):
@@ -207,7 +206,7 @@ def test_cancel_joins_the_room_ducks_while_settling_then_leaves_it_alone(mass, m
     in_room("cancel")
     take()                                                       # first take: join, and duck meanwhile
     assert mass.players["spiel"]["group_members"] == ["spiel", "me"]
-    assert mass.players["spiel"]["volume_level"] == 5
+    assert mass.players["spiel"]["volume_level"] == 12
     done()
     monkeypatch.setattr(room, "_linked", ("spiel", room._linked[1] - room.SETTLE_S - 1))
     take()                                                       # settled: cancelled, not ducked
@@ -220,7 +219,7 @@ def test_cancel_without_murmels_player_ducks_instead(mass, monkeypatch):
     monkeypatch.setattr(room, "player_running", lambda: False)
     in_room("cancel")
     take()
-    assert mass.players["spiel"]["volume_level"] == 5 and "players/cmd/set_members" not in mass.sent
+    assert mass.players["spiel"]["volume_level"] == 12 and "players/cmd/set_members" not in mass.sent
     done()
 
 
@@ -302,6 +301,46 @@ def test_leaving_this_computers_sound_alone_still_cancels_the_room(mass, pulse):
     take("off")
     assert pulse.streams[7]["volume"] == [50000, 50000]            # this computer: left alone
     assert mass.players["spiel"]["group_members"] == ["spiel", "me"]  # the room: joined
-    assert mass.players["spiel"]["volume_level"] == 5               # and turned down while settling
+    assert mass.players["spiel"]["volume_level"] == 12              # and turned down while settling
     done()
     assert mass.players["spiel"]["volume_level"] == 25
+
+
+def settled(monkeypatch):
+    import room
+    monkeypatch.setattr(room, "_linked", ("spiel", room._linked[1] - room.SETTLE_S - 1))
+
+
+def test_turn_down_and_cancel_takes_the_copy_down_by_the_same_share(mass, monkeypatch):
+    mass.players["spiel"]["volume_level"] = 34
+    mass.players["me"]["volume_level"] = 34
+    in_room("both", to=12)
+    take()                                                       # joins
+    done()
+    settled(monkeypatch)
+    take()
+    assert mass.players["spiel"]["volume_level"] == 12 and mass.players["me"]["volume_level"] == 12
+    done()
+    assert mass.players["spiel"]["volume_level"] == 34 and mass.players["me"]["volume_level"] == 34
+
+
+def test_turn_down_and_cancel_leaves_a_quiet_room_to_the_canceller(mass, monkeypatch):
+    in_room("both", to=30)                                       # the room plays at 25
+    take()
+    done()
+    settled(monkeypatch)
+    take()
+    assert mass.players["spiel"]["volume_level"] == 25 and "players/cmd/volume_set" not in mass.sent
+    assert mass.players["spiel"]["group_members"] == ["spiel", "me"]
+    done()
+
+
+def test_cancel_out_alone_never_turns_a_settled_room_down(mass, monkeypatch):
+    mass.players["spiel"]["volume_level"] = 60
+    in_room("cancel", to=12)
+    take()
+    done()
+    settled(monkeypatch)
+    take()
+    assert mass.players["spiel"]["volume_level"] == 60
+    done()

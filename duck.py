@@ -2,7 +2,7 @@
 
 When a take starts, every stream that plays on this computer (music, a video,
 a call) is lowered or muted through PulseAudio/PipeWire (pactl), and so is
-the Music Assistant speaker of the room you are in, when room.py says so:
+the Music Assistant speaker of the room you are in, as room.py says:
 speakers elsewhere in the room are heard by the microphone too. When the take
 ends, each gets its own volume back. One whose volume you changed meanwhile
 keeps your change; one that starts during the take is left alone.
@@ -96,20 +96,11 @@ def _restore_local(saved):
 
 # -- Music Assistant ------------------------------------------------------------
 
-def _duck_ma(mode):
-    """The room's speaker, if room.py says it is to be ducked this take."""
-    p = room.before_take(_cfg)
-    if p is None:
-        return
-    pid, volume = p["player_id"], p.get("volume_level")
-    if mode == "mute":
-        if "volume_mute" in (p.get("supported_features") or []) and not p.get("volume_muted"):
-            ma.call("players/cmd/volume_mute", player_id=pid, muted=True)
-            _saved[f"ma:{pid}"] = {"mute": True}
-    elif isinstance(volume, int) and volume > 0:
-        low = max(1, round(volume * LOWER_TO))
-        ma.call("players/cmd/volume_set", player_id=pid, volume_level=low)
-        _saved[f"ma:{pid}"] = {"volume": volume, "set": low}
+def _duck_ma():
+    """The room you are in, as room.py says for this take (and Murmel's copy of it)."""
+    for pid, volume, to in room.before_take(_cfg):
+        ma.call("players/cmd/volume_set", player_id=pid, volume_level=to)
+        _saved[f"ma:{pid}"] = {"volume": volume, "set": to}
 
 
 def _restore_ma(saved):
@@ -151,7 +142,7 @@ def _duck(mode):
         _write_state()
     if ma.configured():
         try:
-            _duck_ma("mute" if mode == "mute" else "lower")
+            _duck_ma()
         except Exception:   # noqa: BLE001
             core.log.exception("ducking Music Assistant failed")
     _write_state()
@@ -187,8 +178,8 @@ def _safely(fn, *args):
 
 def duck(mode):
     """A take starts: this computer's sound down ("lower"), off ("mute") or
-    left alone ("off"). The room you are in follows its own mode (room.py)
-    either way; "off" turns it down rather than mute it when it is to duck."""
+    left alone ("off"). The room you are in follows its own mode and volume
+    (room.py) either way."""
     _worker.submit(_safely, _duck, mode)
 
 
