@@ -42,3 +42,19 @@ except ImportError:
     fake.InputDevice = None
     sys.modules["evdev"] = fake
     sys.modules["evdev.ecodes"] = ecodes
+
+
+_APP = None
+
+
+def qt_app():
+    """The one QApplication of the test run, held here until the process
+    ends. Held only by a fixture, PyQt destroyed it whenever pytest let go of
+    it, with test windows still about: a segfault in its cleanup
+    (cleanup_qobject), now and then, or nearly every run once a test had shown
+    the Settings and History windows."""
+    global _APP
+    if _APP is None:
+        from PyQt6.QtWidgets import QApplication
+        _APP = QApplication.instance() or QApplication([])
+    return _APP

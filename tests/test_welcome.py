@@ -1,13 +1,13 @@
 import pytest
-from PyQt6.QtWidgets import QApplication
 
+import conftest
 import core
 import welcome
 
 
 @pytest.fixture
 def app():
-    return QApplication.instance() or QApplication([])
+    return conftest.qt_app()
 
 
 def make(app, monkeypatch, installed=True):

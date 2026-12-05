@@ -9,6 +9,7 @@ import pytest
 pytest.importorskip("PyQt6")
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
+import conftest  # noqa: E402
 import core  # noqa: E402
 import gui  # noqa: E402
 import history  # noqa: E402
@@ -44,7 +45,7 @@ class FakeListener:
 
 @pytest.fixture
 def app():
-    return QApplication.instance() or QApplication([])
+    return conftest.qt_app()
 
 
 @pytest.fixture
