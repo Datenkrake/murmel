@@ -357,3 +357,13 @@ def test_a_test_take_shows_how_the_word_was_heard_in_its_place():
     assert core.misheard_as(ref, "Datenkrake", "Das liegt im datenkrake repository.") == ""   # right
     assert core.misheard_as(ref, "Datenkrake", "Wir gehen morgen ins Kino") == ""            # can't tell
     assert core.says("Schick es an Datenkrake.", "datenkrake") and not core.says("Daten Krake", "Datenkrake")
+
+
+def test_corrections_offer_taught_words_joined_forms_and_frequent_words_first(monkeypatch):
+    import suggest
+    monkeypatch.setattr(suggest.spell, "language_of", lambda sentence: None)     # no dictionary here
+    assert suggest.suggestions("Daten Krake", "Das liegt im Daten Krake Repository",
+                               terms=["Datenkrake", "PostgreSQL"]) == ["Datenkrake", "Daten-Krake"]
+    assert suggest.suggestions("Postgress", "Die Datenbank ist Postgress", history=["PostgreSQL", "Postgres"]) \
+        == ["Postgres", "PostgreSQL"]
+    assert suggest.history_words([{"text": "Murmel und Murmel"}, {"text": "Krake"}]) == ["Murmel"]

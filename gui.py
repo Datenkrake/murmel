@@ -1981,10 +1981,23 @@ class MainWindow(QMainWindow):
                 pass
         key = (getattr(self, "_learn_key_name", "") or "").upper().replace("_", " ")
         local = core.PROVIDERS.get(self.cfg.get("provider"), {}).get("is_local")
-        win = learn.LearnWindow(heard, audio, key, self._learn_recognizer if local else None)
+        win = learn.LearnWindow(heard, audio, key, self._learn_recognizer if local else None,
+                                suggest=self._suggester())
         win.learned.connect(self.learn_word)
         self._learn_win = win
         win.open(self.pill.spot() if self.pill is not None else None)
+
+    def _suggester(self):
+        """suggest(selected, sentence) for the learn window: the words taught
+        so far and, when the history is kept, the words dictated often."""
+        import suggest
+        terms = [w for w, _ in core.vocabulary_words(self.cfg.get("vocabulary", ""))]
+        try:
+            words = suggest.history_words(history.load(self.cfg)) if history.enabled(self.cfg) else []
+        except Exception:       # noqa: BLE001 - suggestions without the history then
+            core.log.exception("could not read the history for suggestions")
+            words = []
+        return lambda selected, sentence: suggest.suggestions(selected, sentence, terms=terms, history=words)
 
     def _learn_recognizer(self):
         """The learn window's own recognizer, which can prefer words (worker thread)."""

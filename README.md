@@ -23,9 +23,10 @@ Windows and macOS). What it changes:
   down) or *Toggle* (tap to start, tap again to insert). Caps Lock toggles unless set otherwise,
   and its light follows the recording.
 - **Learn from mistakes.** When a word comes out wrong, press a *Learn a word* key (up to three,
-  for keyboards with different keys): a window shows your last dictation. Fix the wrong word in
-  the sentence (double-click it, type the right one) and press Enter; only the words you changed
-  count ("Daten Krake" -> "Datenkrake"). Then, if you like, test it with the same key in any
+  for keyboards with different keys): a window shows your last dictation. Double-click the wrong
+  word and pick a suggestion (your taught words, words you dictate often, the selection joined into
+  one word, and the spelling dictionary of the sentence's language) or type the right one, then
+  press Enter; only the words you changed count ("Daten Krake" -> "Datenkrake"). Then, if you like, test it with the same key in any
   sentence with the word, mumbled too: each test shows whether the word came out right, or how it
   was heard instead and whether preferring the word would have fixed it. Enter learns it: every
   misheard spelling becomes a "heard -> right" rule, and the word is preferred in recognition only

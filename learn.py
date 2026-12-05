@@ -26,15 +26,17 @@ import threading
 import time
 
 from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPen
-from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtGui import (QColor, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut, QTextCursor,
+                         QTextOption)
+from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea,
+                             QVBoxLayout, QWidget)
 
 import core
 import overlay
 from i18n import tr
 
-WIDTH = 580                # room for a sentence
+WIDTH = 640                # room for a sentence
+SENTENCE_LINES = 4         # the sentence field grows up to this many lines, then scrolls
 LIST_MAX_HEIGHT = 260
 NEVER = math.inf           # a take that comes out wrong however much the word is preferred
 INK = "rgb(26, 28, 34)"
@@ -43,14 +45,86 @@ WRONG = "rgb(170, 52, 40)"
 RIGHT = "rgb(38, 120, 62)"
 
 
+class SentenceEdit(QPlainTextEdit):
+    """The sentence, wrapped over as many lines as it needs (up to
+    SENTENCE_LINES), with the few calls of a QLineEdit the window uses.
+    Enter does not break the line: it is returnPressed."""
+    returnPressed = pyqtSignal()
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setTabChangesFocus(True)
+        self.document().contentsChanged.connect(self._fit)
+        self._fit()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.returnPressed.emit()
+            return
+        if event.key() == Qt.Key.Key_Escape:
+            event.ignore()                  # the window closes
+            return
+        super().keyPressEvent(event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self):
+        lines = max(1, min(SENTENCE_LINES, self.document().size().height()))
+        frame = self.contentsMargins().top() + self.contentsMargins().bottom()
+        pad = int(self.document().documentMargin() * 2)
+        self.setFixedHeight(int(lines * self.fontMetrics().lineSpacing()) + frame + pad + 4)
+
+    # -- as a QLineEdit --
+    def text(self):
+        return self.toPlainText()
+
+    def setText(self, text):
+        self.setPlainText(text)
+
+    def selectedText(self):
+        return self.textCursor().selectedText()
+
+    def hasSelectedText(self):
+        return self.textCursor().hasSelection()
+
+    def setSelection(self, start, length):
+        c = self.textCursor()
+        c.setPosition(start)
+        c.setPosition(start + length, QTextCursor.MoveMode.KeepAnchor)
+        self.setTextCursor(c)
+
+    def setCursorPosition(self, pos):
+        c = self.textCursor()
+        c.setPosition(max(0, min(pos, len(self.toPlainText()))))
+        self.setTextCursor(c)
+        self.ensureCursorVisible()
+
+    def end(self, mark=False):
+        self.moveCursor(QTextCursor.MoveOperation.End)
+
+    def replaceSelection(self, text):
+        """The selection becomes text, selected in turn (it shows what changed)."""
+        c = self.textCursor()
+        start = c.selectionStart()
+        c.insertText(text)
+        self.setSelection(start, len(text))
+
+
 class LearnWindow(QWidget):
     """Milk glass like the pill, in the middle of the screen."""
     learned = pyqtSignal(str, list, object, list)   # right, heard spellings to fix, preference or None, the takes
     _checked = pyqtSignal(int, float)               # take index, the preference it needed (0: none, NEVER)
 
-    def __init__(self, heard: str, audio=None, key_name: str = "", make_recognizer=None):
+    def __init__(self, heard: str, audio=None, key_name: str = "", make_recognizer=None, suggest=None):
         """make_recognizer() -> a recognizer that can prefer words
-        (local_stt.LocalRecognizer(biased=True)), or None: no checks."""
+        (local_stt.LocalRecognizer(biased=True)), or None: no checks.
+        suggest(selected, sentence) -> corrections to offer for a selected
+        word (suggest.suggestions), or None: no suggestions."""
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -89,16 +163,34 @@ class LearnWindow(QWidget):
         v.addLayout(head)
         self.original = " ".join((heard or "").split())    # the sentence as it was heard
         self.sentence = ""                                  # ...and as corrected
-        self.edit = QLineEdit(self.original)
+        self.edit = SentenceEdit(self.original)
         self.edit.setStyleSheet(
-            f"QLineEdit {{ color: {INK}; background: rgba(255, 255, 255, 185); font-size: 18px;"
+            f"QPlainTextEdit {{ color: {INK}; background: rgba(255, 255, 255, 185); font-size: 16px;"
             f" {face}font-weight: 500;"
-            " border: 1px solid rgb(206, 209, 216); border-radius: 12px; padding: 10px 14px;"
+            " border: 1px solid rgb(206, 209, 216); border-radius: 12px; padding: 6px 10px;"
             " selection-background-color: rgba(26, 28, 34, 210); selection-color: white; }"
-            " QLineEdit:focus { border: 2px solid rgb(120, 124, 134); padding: 9px 13px; }"
-            " QLineEdit[readOnly=\"true\"] { background: rgba(255, 255, 255, 110); }")
+            " QPlainTextEdit:focus { border: 2px solid rgb(120, 124, 134); padding: 5px 9px; }"
+            " QPlainTextEdit[readOnly=\"true\"] { background: rgba(255, 255, 255, 110); }")
         self.edit.returnPressed.connect(self._enter)
         v.addWidget(self.edit)
+
+        # Corrections for the selected word: a click (or Ctrl+1…5) puts one in its place.
+        self._suggest = suggest
+        self.chips = QWidget()
+        self.chips.setStyleSheet("background: transparent;")
+        self.chip_row = QHBoxLayout(self.chips)
+        self.chip_row.setContentsMargins(0, 0, 0, 0)
+        self.chip_row.setSpacing(6)
+        self.chips.hide()
+        v.addWidget(self.chips)
+        self._suggest_timer = QTimer(self)
+        self._suggest_timer.setSingleShot(True)
+        self._suggest_timer.setInterval(120)
+        self._suggest_timer.timeout.connect(self._show_suggestions)
+        self.edit.selectionChanged.connect(self._suggest_timer.start)
+        self.suggestions = []
+        for k in range(1, 6):
+            QShortcut(QKeySequence(f"Ctrl+{k}"), self, activated=lambda k=k: self._take_suggestion(k - 1))
 
         self.list_box = QWidget()
         self.list_box.setStyleSheet("background: transparent;")
@@ -119,7 +211,7 @@ class LearnWindow(QWidget):
         self.summary.setStyleSheet(f"color: {INK}; font-size: 12px; font-weight: 600; background: transparent;")
         self.summary.hide()
         v.addWidget(self.summary)
-        first_hint = (tr("Fix the wrong word: double-click it and type the right one.") if self.original
+        first_hint = (tr("Fix the wrong word: double-click it, then pick a suggestion or type the right one.") if self.original
                       else tr("Nothing dictated yet: type the word."))
         self.hint = QLabel(first_hint + "   ·   " + tr("Enter confirms, Esc cancels"))
         self.hint.setWordWrap(True)
@@ -212,6 +304,7 @@ class LearnWindow(QWidget):
             self.takes[0]["variant"] = heard
             self.edit.setText(self.sentence)
             self.edit.setReadOnly(True)
+            self.chips.hide()
             at = self.sentence.lower().find(right.lower())
             self.edit.setCursorPosition(0)
             if at > 0:                                  # the word in view
@@ -234,6 +327,40 @@ class LearnWindow(QWidget):
             return
         self.learned.emit(self.right, self.variants(), self.bonus(), [t["audio"] for t in self.takes])
         self.close()
+
+    def _show_suggestions(self):
+        """The corrections for the selected word, as chips under the sentence."""
+        while self.chip_row.count():
+            w = self.chip_row.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        selected = self.edit.selectedText().strip()
+        self.suggestions = []
+        if self._suggest is not None and selected and not self.practising and len(selected) <= 60:
+            try:
+                self.suggestions = self._suggest(selected, self.edit.text())
+            except Exception:       # noqa: BLE001 - no suggestions rather than no window
+                core.log.exception("suggestions for %r failed", selected)
+        for k, word in enumerate(self.suggestions, 1):
+            chip = QPushButton(word)
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.setFocusPolicy(Qt.FocusPolicy.NoFocus)        # the sentence keeps the focus
+            chip.setToolTip(tr("Put “{word}” in place of “{heard}” (Ctrl+{k})", word=word, heard=selected, k=k))
+            chip.setStyleSheet(f"QPushButton {{ color: {INK}; background: rgba(255, 255, 255, 170);"
+                               " border: 1px solid rgba(26, 28, 34, 45); border-radius: 11px;"
+                               " padding: 3px 11px; font-size: 13px; font-weight: 600; }"
+                               " QPushButton:hover { background: rgb(255, 255, 255); }")
+            chip.clicked.connect(lambda _=False, i=k - 1: self._take_suggestion(i))
+            self.chip_row.addWidget(chip)
+        self.chip_row.addStretch()
+        self.chips.setVisible(bool(self.suggestions))
+        self.adjustSize()
+
+    def _take_suggestion(self, i):
+        if self.practising or not (0 <= i < len(self.suggestions)) or not self.edit.hasSelectedText():
+            return
+        self.edit.replaceSelection(self.suggestions[i])
+        self.edit.setFocus()
 
     def _add_row(self, i):
         take = self.takes[i]

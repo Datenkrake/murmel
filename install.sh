@@ -45,16 +45,19 @@ echo "[1/4] Installing system packages ($DISTRO, needs sudo)..."
 # compiler:       the evdev package (/dev/input reader for Wayland hotkeys) has no
 #                 wheel and is built against the kernel headers in a few seconds
 # curl:           fetches uv when it is not installed yet
+# enchant, hunspell dictionaries: spelling suggestions in the learn window
+#                 (German and English; add others as hunspell-<lang>)
 case "$DISTRO" in
     debian)
         sudo apt-get update -qq
         sudo apt-get install -y \
             xdotool wtype ydotool xclip libnotify-bin libxcb-cursor0 libportaudio2 \
-            build-essential curl
+            build-essential curl libenchant-2-2 hunspell-de-de hunspell-en-us
         ;;
     arch)
         sudo pacman -S --needed \
-            xdotool wtype ydotool xclip libnotify xcb-util-cursor portaudio base-devel curl
+            xdotool wtype ydotool xclip libnotify xcb-util-cursor portaudio base-devel curl \
+            enchant hunspell-de hunspell-en_us
         ;;
     *) echo "Unknown distro '$DISTRO' (debian or arch)"; exit 1 ;;
 esac

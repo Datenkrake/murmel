@@ -173,14 +173,15 @@ DE = {
         "Diktiere mit dieser Taste ein Wort oder eine kurze Wendung: Murmel zeigt, was es\ngehört hat, du korrigierst es bei Bedarf, und Enter bringt es Murmel bei.",
     "Murmel — Learn a word": "Murmel — Wort lernen",
     "Learn a word": "Wort lernen",
-    "Fix the wrong word: double-click it and type the right one.":
-        "Korrigiere das falsche Wort: Doppelklick darauf und tippe das richtige.",
+    "Fix the wrong word: double-click it, then pick a suggestion or type the right one.":
+        "Korrigiere das falsche Wort: Doppelklick darauf, dann einen Vorschlag wählen oder das richtige tippen.",
     "Nothing dictated yet: type the word.": "Noch nichts diktiert: tippe das Wort ein.",
     "Enter confirms, Esc cancels": "Enter bestätigt, Esc bricht ab",
     "Change the wrong word first, or select a word to learn it as it is.":
         "Ändere zuerst das falsche Wort, oder markiere ein Wort, um es so zu lernen.",
     "Learning “{right}” instead of “{heard}”.": "Lerne „{right}“ statt „{heard}“.",
     "Learning “{right}”.": "Lerne „{right}“.",
+    "Put “{word}” in place of “{heard}” (Ctrl+{k})": "„{word}“ statt „{heard}“ einsetzen (Strg+{k})",
     "To test it, say a sentence with it using {key}, as often as you like. Enter learns it, Esc cancels.":
         "Zum Testen sag mit {key} einen Satz damit, so oft du willst. Enter lernt es, Esc bricht ab.",
     "the learn key": "der Lerntaste",

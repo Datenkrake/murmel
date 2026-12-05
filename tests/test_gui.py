@@ -537,6 +537,21 @@ def test_a_word_said_right_can_be_learned_as_it_is(app):
     assert win.right == "Datenkrake" and win.variants() == []
 
 
+def test_a_selected_word_gets_corrections_to_click(app):
+    import learn
+    win = learn.LearnWindow("Das liegt im Daten Krake Repository.", None, "F10",
+                            suggest=lambda sel, sent: ["Datenkrake", "Daten-Krake"] if sel == "Daten Krake" else [])
+    win.open()
+    win.edit.setSelection(13, 11)                       # "Daten Krake"
+    win._show_suggestions()
+    assert win.suggestions == ["Datenkrake", "Daten-Krake"] and not win.chips.isHidden()
+    win._take_suggestion(0)                             # a click on the first, or Ctrl+1
+    assert win.edit.text() == "Das liegt im Datenkrake Repository." and win.edit.selectedText() == "Datenkrake"
+    win.edit.returnPressed.emit()
+    assert win.right == "Datenkrake" and win.variants() == ["Daten Krake"]
+    assert win.chips.isHidden()                         # no corrections once confirmed
+
+
 def test_esc_in_the_learn_window_learns_nothing(app):
     import learn
     got = []
