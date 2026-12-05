@@ -324,6 +324,8 @@ def load_config():
 
 
 HOLD_DELAY_MAX_MS = 1000
+# Settings a hand edit of config.json changes while Murmel runs (reread_settings).
+LIVE_SETTINGS = ("hold_delay_ms",)
 
 
 def hold_delay(cfg) -> float:

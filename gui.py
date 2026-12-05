@@ -1553,13 +1553,13 @@ class MainWindow(QMainWindow):
     def on_trailing_space_changed(self, on):
         if on != self.cfg.get("trailing_space", True):
             self.cfg["trailing_space"] = on
-            core.save_config(self.cfg)
+            self._save_config()
 
     def on_output_method_changed(self):
         method = "type" if self.type_radio.isChecked() else "paste"
         if method != self.cfg.get("output_method"):
             self.cfg["output_method"] = method
-            core.save_config(self.cfg)
+            self._save_config()
 
     def _preload_local_if_needed(self):
         """Kick off the parakeet recognizer load in the background so the first
@@ -1587,7 +1587,7 @@ class MainWindow(QMainWindow):
     def _welcome_save(self, values: dict):
         """A step of the welcome is done: keep its settings and use them now."""
         self.cfg.update(values)
-        core.save_config(self.cfg)
+        self._save_config()
         self.restart_listener()
         self.update_info()
         self._preload_local_if_needed()
@@ -1652,6 +1652,7 @@ class MainWindow(QMainWindow):
             open_dlg.raise_()
             open_dlg.activateWindow()
             return
+        core.reread_settings(self.cfg, core.LIVE_SETTINGS)     # shows a hand edit of config.json
         # In Krake there is no main window to sit on: Settings is a window of its own.
         dlg = SettingsDialog(self.cfg, None if self.krake else self)
         dlg.tabs.setCurrentIndex(tab)
@@ -1669,7 +1670,7 @@ class MainWindow(QMainWindow):
                 duck.leave_room()                   # the group of the room before
             duck.configure(self.cfg)
             self._apply_sound_setup()
-            core.save_config(self.cfg)
+            core.save_config(self.cfg)                  # the dialog wins over a hand edit
             self._select_local_model()
             if not history.enabled(self.cfg):
                 history.clear()
@@ -1714,7 +1715,7 @@ class MainWindow(QMainWindow):
             return
         duck.leave_room()                           # the group of the room before
         self.cfg["room"] = pid
-        core.save_config(self.cfg)
+        self._save_config()
         duck.configure(self.cfg)
         self._apply_sound_setup()
         core.log.info("room: %s (%s)", pid or "none", room.selected(self.cfg)[1])
@@ -1828,11 +1829,16 @@ class MainWindow(QMainWindow):
             return
         self._begin(toggle)
 
+    def _save_config(self):
+        """Save, keeping a hand edit of config.json in the settings read live."""
+        core.reread_settings(self.cfg, core.LIVE_SETTINGS)
+        core.save_config(self.cfg)
+
     def _hold_delay(self) -> float:
         """hold_delay_ms in seconds, a hand edit of config.json included. The
         recorder keeps that much more audio, so a take still begins
         PREROLL_SECONDS before the press."""
-        core.reread_settings(self.cfg, ("hold_delay_ms",))
+        core.reread_settings(self.cfg, core.LIVE_SETTINGS)
         delay = core.hold_delay(self.cfg)
         self.recorder.preroll = core.PREROLL_SECONDS + delay
         return delay
@@ -2125,7 +2131,7 @@ class MainWindow(QMainWindow):
             prefs.pop(right, None)
         else:
             prefs[right] = bonus
-        core.save_config(self.cfg)
+        self._save_config()
         core.log.info("learned a phrase of %d words from %d takes: %d rules, preference %s",
                       len(right.split()), len(takes), len(variants), bonus if bonus is not None else "none")
         if int(self.cfg.get("word_samples_days", 0)) != 0:      # Settings > Privacy
@@ -2345,7 +2351,7 @@ class MainWindow(QMainWindow):
                 return
             if not self.cfg.get("tray_hint_shown"):
                 self.cfg["tray_hint_shown"] = True
-                core.save_config(self.cfg)
+                self._save_config()
                 core.notify(tr("Murmel keeps running in the background and still reacts to its key. "
                                "Its icon in the notification area brings the window back; Quit is in the "
                                "icon's menu."), timeout_ms=8000)

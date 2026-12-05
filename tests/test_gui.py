@@ -713,3 +713,13 @@ def test_settings_save_the_hold_delay(app):
     assert dlg.values()["hold_delay_ms"] == 250
     dlg.hold_delay_box.setValue(175)
     assert dlg.values()["hold_delay_ms"] == 175
+
+
+def test_a_hand_edit_survives_murmel_saving_for_something_else(window, monkeypatch, tmp_path):
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(core, "CONFIG_PATH", path)
+    saved = []
+    monkeypatch.setattr(core, "save_config", lambda c: saved.append(dict(c)))
+    path.write_text(json.dumps({"hold_delay_ms": 350}))
+    window.on_trailing_space_changed(not window.cfg.get("trailing_space", True))
+    assert saved[-1]["hold_delay_ms"] == 350
