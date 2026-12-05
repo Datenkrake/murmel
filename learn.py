@@ -58,27 +58,47 @@ class LearnWindow(QWidget):
         self._jobs = None
         self._checked.connect(self._on_checked)
 
+        import theme
         v = QVBoxLayout(self)
-        v.setContentsMargins(22, 18, 22, 16)
-        v.setSpacing(8)
+        v.setContentsMargins(24, 20, 24, 18)
+        v.setSpacing(10)
+        # The title with the key that learns, as a small key of glass at the right.
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        dot = QLabel()
+        dot.setFixedSize(8, 8)
+        dot.setStyleSheet(f"background: {INK}; border-radius: 4px;")
+        head.addWidget(dot)
         title = QLabel(tr("Learn a word"))
-        title.setStyleSheet(f"color: {INK}; font-size: 13px; font-weight: 600; background: transparent;")
-        v.addWidget(title)
+        family = theme.heading_family()
+        face = f"font-family: '{family}'; " if family else ""
+        title.setStyleSheet(f"{face}color: {INK}; font-size: 15px; font-weight: 700; background: transparent;")
+        head.addWidget(title)
+        head.addStretch()
+        if key_name:
+            key = QLabel(key_name)
+            key.setStyleSheet(f"color: {INK}; background: rgba(255, 255, 255, 150); font-size: 12px;"
+                              " font-weight: 600; border: 1px solid rgba(0, 0, 0, 40);"
+                              " border-bottom: 2px solid rgba(0, 0, 0, 60); border-radius: 6px; padding: 1px 8px;")
+            head.addWidget(key)
+        v.addLayout(head)
         first = core.clean_heard(heard)
         self.edit = QLineEdit(first)
         self.edit.setStyleSheet(
-            f"QLineEdit {{ color: {INK}; background: rgba(255, 255, 255, 170); font-size: 20px;"
-            " border: 1px solid rgba(0, 0, 0, 45); border-radius: 10px; padding: 8px 12px;"
-            " selection-background-color: rgba(26, 28, 34, 210); selection-color: white; }}"
-            f" QLineEdit[readOnly=\"true\"] {{ background: rgba(255, 255, 255, 110); }}")
+            f"QLineEdit {{ color: {INK}; background: rgba(255, 255, 255, 185); font-size: 22px;"
+            f" {face}font-weight: 500;"
+            " border: 1px solid rgb(206, 209, 216); border-radius: 12px; padding: 10px 14px;"
+            " selection-background-color: rgba(26, 28, 34, 210); selection-color: white; }"
+            " QLineEdit:focus { border: 2px solid rgb(120, 124, 134); padding: 9px 13px; }"
+            " QLineEdit[readOnly=\"true\"] { background: rgba(255, 255, 255, 110); }")
         self.edit.returnPressed.connect(self._enter)
         v.addWidget(self.edit)
 
         self.list_box = QWidget()
         self.list_box.setStyleSheet("background: transparent;")
         self.rows = QVBoxLayout(self.list_box)
-        self.rows.setContentsMargins(4, 0, 4, 0)
-        self.rows.setSpacing(2)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setSpacing(4)
         self.rows.addStretch()
         self.scroll = QScrollArea()
         self.scroll.setWidget(self.list_box)
@@ -90,7 +110,7 @@ class LearnWindow(QWidget):
         v.addWidget(self.scroll)
 
         self.summary = QLabel()
-        self.summary.setStyleSheet(f"color: {INK}; font-size: 12px; background: transparent;")
+        self.summary.setStyleSheet(f"color: {INK}; font-size: 12px; font-weight: 600; background: transparent;")
         self.summary.hide()
         v.addWidget(self.summary)
         heard_text = tr("Heard: “{heard}”", heard=first) if first else tr("Nothing heard — type it")
@@ -192,12 +212,14 @@ class LearnWindow(QWidget):
     def _add_row(self, i):
         take = self.takes[i]
         row = QWidget()
+        row.setObjectName("take")
+        row.setStyleSheet("QWidget#take { background: rgba(255, 255, 255, 95); border-radius: 10px; }")
         h = QHBoxLayout(row)
-        h.setContentsMargins(0, 2, 0, 2)
+        h.setContentsMargins(12, 5, 12, 5)
         heard = take["heard"] or tr("(nothing)")
         if take["heard"] == self.right:
             mark = QLabel(f"✓  {heard}")
-            mark.setStyleSheet(f"color: {RIGHT}; font-size: 14px; background: transparent;")
+            mark.setStyleSheet(f"color: {RIGHT}; font-size: 14px; font-weight: 600; background: transparent;")
             take["box"] = None
             h.addWidget(mark, 1)
         else:
@@ -206,7 +228,12 @@ class LearnWindow(QWidget):
             box.setEnabled(bool(take["heard"]))
             box.setToolTip(tr("Ticked: “{heard}” is turned into “{right}” in every dictation.",
                               heard=heard, right=self.right))
-            box.setStyleSheet(f"QCheckBox {{ color: {WRONG}; font-size: 14px; background: transparent; }}")
+            import theme
+            box.setStyleSheet(f"QCheckBox {{ color: {WRONG}; font-size: 14px; background: transparent; }}"
+                              " QCheckBox::indicator { background: rgba(255, 255, 255, 200);"
+                              " border: 1.5px solid rgba(26, 28, 34, 120); }"
+                              " QCheckBox::indicator:checked { background: rgb(26, 28, 34); border-color: rgb(26, 28, 34);"
+                              f" image: url({theme.arrow_dir()}/check.svg); }}")
             take["box"] = box
             h.addWidget(box, 1)
         note = QLabel(tr("checking …") if self._jobs is not None and take["heard"] != self.right else "")
@@ -384,11 +411,11 @@ class WordList(QWidget):
         self.bonus = bonus
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(6)
+        v.setSpacing(10)
         self.box = QWidget()
         self.lines = QVBoxLayout(self.box)
         self.lines.setContentsMargins(0, 0, 6, 0)
-        self.lines.setSpacing(4)
+        self.lines.setSpacing(6)
         self.scroll = QScrollArea()
         self.scroll.setWidget(self.box)
         self.scroll.setWidgetResizable(True)
@@ -425,17 +452,17 @@ class WordList(QWidget):
         self.lines.addStretch()
         # As tall as the rows, up to 240 px; then it scrolls.
         rows = [self.lines.itemAt(j).widget() for j in range(self.lines.count())]
-        self.scroll.setFixedHeight(min(240, 8 + sum(w.sizeHint().height() + 4 for w in rows if w is not None)))
+        self.scroll.setFixedHeight(min(240, 8 + sum(w.sizeHint().height() + 6 for w in rows if w is not None)))
 
     def _row(self, word, spellings):
         t = self._theme
         row = QWidget()
         row.setObjectName("wordRow")
-        row.setStyleSheet(f"QWidget#wordRow {{ background: {t.SURFACE}; border: 1px solid {t.LINE};"
-                          f" border-radius: {t.RADIUS['field']}px; }}")
+        row.setStyleSheet(f"QWidget#wordRow {{ background: {t.WASH}; border: 1px solid {t.HAIRLINE};"
+                          f" border-radius: {t.RADIUS['field'] + 4}px; }}")
         v = QVBoxLayout(row)
-        v.setContentsMargins(10, 6, 6, 6)
-        v.setSpacing(4)
+        v.setContentsMargins(14, 8, 8, 8)
+        v.setSpacing(6)
         top = QHBoxLayout()
         name = QLabel(word)
         name.setStyleSheet(f"font-weight: 600; color: {t.TEXT}; background: transparent; border: none;")
@@ -471,8 +498,10 @@ class WordList(QWidget):
             for s in spellings:
                 chip = QPushButton(f"{s}  ×")
                 chip.setToolTip(tr("Remove this spelling: “{s}” is no longer turned into “{word}”.", s=s, word=word))
-                chip.setStyleSheet(f"QPushButton {{ background: {t.SURFACE_HIGH}; color: {t.TEXT_MUTED};"
-                                   " border: none; border-radius: 10px; padding: 2px 10px; font-size: 12px; }}")
+                chip.setStyleSheet(f"QPushButton {{ background: {t.WASH}; color: {t.TEXT_MUTED};"
+                                   f" border: 1px solid {t.HAIRLINE_STRONG}; border-radius: 11px; padding: 2px 10px;"
+                                   " min-height: 0; font-size: 12px; }"
+                                   f" QPushButton:hover {{ color: {t.TEXT}; border-color: {t.TEXT_FAINT}; }}")
                 chip.clicked.connect(lambda _=False, s=s: self._change(
                     core.forget_word(self.text.toPlainText(), word, s)))
                 chips.addWidget(chip)
