@@ -41,7 +41,8 @@ def test_windows_draw_in_the_theme(window, app):
         app.processEvents()
         _shot(window, f"main-{state}")
     image = window.grab().toImage()
-    assert image.pixelColor(4, 4) == QColor(theme.INK)        # the ground is ink, not the system colour
+    corner, ink = image.pixelColor(4, 4), QColor(theme.INK)   # the ground is ink (with its faint glow), not the system colour
+    assert max(abs(corner.red() - ink.red()), abs(corner.green() - ink.green()), abs(corner.blue() - ink.blue())) <= 12
 
     dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG))
     dlg.show()

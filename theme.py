@@ -6,15 +6,18 @@ Qt style, the palette, a style sheet and the heading font (Space Grotesk,
 SIL Open Font License, in fonts/: fixed Regular, Medium and Bold cuts).
 
 Every distance, size and corner of the windows comes from SPACE, TYPE and
-RADIUS here; the windows set no colours or numbers of their own.
+RADIUS here; the windows set no colours or numbers of their own. The look
+follows the picture at the top of the README (docs/make_hero.py): a dark
+ground with two faint glows (ground), sections as rounded cards (Card),
+small facts as chips, hotkeys drawn as keys (KeyCap).
 """
 import sys
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QObject, Qt
 from PyQt6.QtGui import QColor, QFont, QFontDatabase, QPalette
-from PyQt6.QtWidgets import (QAbstractScrollArea, QAbstractSpinBox, QApplication, QComboBox, QDialog, QSlider,
-                             QWidget)
+from PyQt6.QtWidgets import (QAbstractScrollArea, QAbstractSpinBox, QApplication, QComboBox, QDialog, QFrame,
+                             QSizePolicy, QSlider, QWidget)
 
 INK = "#10131C"           # ground
 SURFACE = "#191D29"       # cards, fields
@@ -32,6 +35,18 @@ WARN = "#F2C14E"
 ERROR = "#FF8A80"
 ERROR_SOFT = "#4A1F1C"
 WARN_SOFT = "#3A3413"
+
+# The ground and the cards as in the picture at the top of the README
+# (docs/make_hero.py): a dark diagonal ground with two soft glows, cards a
+# shade lighter with a hairline of white.
+GROUND_FROM, GROUND_TO = INK, "#161A26"
+GLOW_SIGNAL = (184, 242, 90, 26)      # SIGNAL, faint, up left
+GLOW_BLUE = (122, 162, 255, 22)       # a cool one, down right
+CARD_TOP, CARD_BOTTOM = "#1D2231", "#181C28"
+HAIRLINE = "rgba(255, 255, 255, 20)"          # a card's edge
+HAIRLINE_STRONG = "rgba(255, 255, 255, 31)"   # a chip's edge
+WASH = "rgba(255, 255, 255, 15)"              # a chip's fill
+KEY_TOP, KEY_BOTTOM, KEY_SHADOW = "#2E3446", "#232838", "#07090D"
 
 HEADING_FAMILY = "Space Grotesk"
 _heading = None
@@ -126,7 +141,7 @@ def palette() -> QPalette:
 # RADIUS: the windows take them from here and set no numbers of their own.
 SPACE = {"xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "xxl": 32}
 TYPE = {"caption": 12, "body": 13, "lead": 15, "title": 20, "display": 26}
-RADIUS = {"field": 8, "panel": 16}
+RADIUS = {"field": 8, "panel": 16, "card": 18, "chip": 13}
 CONTROL_HEIGHT = 34            # buttons and one-line fields; a pill's radius is half of it
 DISABLED = "#5E6577"
 HOVER_LINE = "#4A5269"
@@ -260,23 +275,69 @@ QRadioButton::indicator:checked {{ background: {SURFACE}; border-color: {TEXT}; 
 QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ border-color: {LINE_STRONG}; background: {INK}; }}
 QCheckBox:disabled, QRadioButton:disabled {{ color: {DISABLED}; }}
 
-/* Sections: a hairline and a heading, no boxes. */
+/* Pages that scroll, and what lies on the ground: see through, so the ground shows. */
 QScrollArea {{ background: transparent; border: 0; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}
-QLabel#section {{
-    {heading} font-size: {ty['lead']}px; font-weight: 600; color: {TEXT};
-    border-top: 1px solid {LINE}; padding-top: {sp['l']}px; margin-top: {sp['m']}px;
-}}
-QTabWidget::pane {{ border: 0; background: {INK}; padding-top: {sp['xs']}px; }}
+QScrollArea > QWidget#qt_scrollarea_viewport {{ background: transparent; }}
+QStackedWidget {{ background: transparent; }}
+
+/* Tabs: chips in a row, the chosen one lit like the chips of the README picture. */
+QTabWidget::pane {{ border: 0; background: transparent; padding-top: {sp['m']}px; }}
 QTabWidget::tab-bar {{ left: 0; }}
+QTabBar {{ background: transparent; }}
 QTabBar::tab {{
     {heading} font-size: {ty['body']}px; font-weight: 500; background: transparent; color: {TEXT_FAINT};
-    padding: {sp['s']}px {sp['m']}px {sp['s'] + 2}px {sp['m']}px; margin-right: {sp['xs']}px;
-    border: 0; border-bottom: 2px solid transparent;
+    padding: {sp['xs'] + 2}px {sp['l']}px; margin-right: {sp['xs'] + 2}px;
+    border: 1px solid transparent; border-radius: {r['chip'] + 2}px;
 }}
-QTabBar::tab:hover {{ color: {TEXT}; }}
-QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 2px solid {SIGNAL}; }}
-QTabBar::tab:focus {{ color: {TEXT}; }}
+QTabBar::tab:hover {{ color: {TEXT}; background: {WASH}; }}
+QTabBar::tab:selected {{ color: {TEXT}; background: {WASH}; border-color: {HAIRLINE_STRONG}; }}
+QTabBar::tab:focus {{ color: {TEXT}; border-color: {TEXT_MUTED}; }}
+
+/* Cards: a shade lighter than the ground, a hairline of white, round corners. */
+QFrame#card {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {CARD_TOP}, stop:1 {CARD_BOTTOM});
+    border: 1px solid {HAIRLINE}; border-radius: {r['card']}px;
+}}
+QFrame#card[state="recording"] {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #26321B, stop:1 #1D2616);
+    border-color: {SIGNAL};
+}}
+QFrame#card[state="transcribing"] {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2B2919, stop:1 #222016);
+    border-color: rgba(242, 193, 78, 130);
+}}
+QFrame#card[state="error"] {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2E1C20, stop:1 #24171B);
+    border-color: rgba(255, 138, 128, 130);
+}}
+QTextEdit#cardText, QPlainTextEdit#cardText {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {CARD_TOP}, stop:1 {CARD_BOTTOM});
+    border: 1px solid {HAIRLINE}; border-radius: {r['panel']}px; padding: 0;
+    font-size: {ty['lead']}px; color: {TEXT};
+}}
+QTextEdit#cardText:hover, QPlainTextEdit#cardText:hover {{ border-color: {HAIRLINE_STRONG}; }}
+QTextEdit#cardText:focus, QPlainTextEdit#cardText:focus {{ border-color: {TEXT_FAINT}; }}
+QTextEdit#cardText QScrollBar:vertical, QPlainTextEdit#cardText QScrollBar:vertical {{ margin: {sp['m']}px 4px {sp['m']}px 0; }}
+QFrame#option {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {CARD_TOP}, stop:1 {CARD_BOTTOM});
+    border: 1px solid {HAIRLINE}; border-radius: {r['panel']}px;
+}}
+QFrame#option:hover {{ border-color: {HAIRLINE_STRONG}; }}
+QFrame#option[chosen="true"] {{ border-color: rgba(184, 242, 90, 150); }}
+QLabel#cardTitle {{ {heading} font-size: {ty['lead']}px; font-weight: 600; color: {TEXT}; }}
+QLabel#cardNote {{ color: {TEXT_MUTED}; }}
+QLabel#formLabel {{ color: {TEXT_MUTED}; }}
+QLabel#overline {{ color: {TEXT_FAINT}; font-size: {ty['caption']}px; font-weight: 600; letter-spacing: 1px; }}
+QLabel#chip {{
+    background: {WASH}; border: 1px solid {HAIRLINE_STRONG}; border-radius: {r['chip']}px;
+    color: {TEXT_MUTED}; font-size: {ty['caption']}px; padding: {sp['xs']}px {sp['m']}px;
+}}
+QLabel#statValue {{ {heading} font-size: {ty['display']}px; font-weight: 700; color: {TEXT}; }}
+QLabel#statLabel {{ color: {TEXT_FAINT}; font-size: {ty['caption']}px; }}
+QPushButton#ghost {{ border-color: transparent; background: transparent; color: {TEXT_MUTED}; }}
+QPushButton#ghost:hover {{ background: {WASH}; color: {TEXT}; border-color: {HAIRLINE_STRONG}; }}
+QPushButton#ghost:focus {{ border: 2px solid {TEXT}; }}
 QGroupBox {{
     {heading} font-weight: 600; border: 0; border-top: 1px solid {LINE};
     margin-top: {sp['l']}px; padding-top: {sp['l']}px; background: transparent;
@@ -293,6 +354,12 @@ QTableWidget, QTableView, QListWidget, QTreeView {{
     border: 0; border-top: 1px solid {LINE}; gridline-color: {LINE};
     selection-background-color: {SURFACE_HIGH}; selection-color: {TEXT}; outline: 0;
 }}
+QTableWidget#cardTable {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {CARD_TOP}, stop:1 {CARD_BOTTOM});
+    border: 1px solid {HAIRLINE}; border-radius: {r['card']}px; padding: {sp['xs']}px {sp['s']}px;
+}}
+QTableWidget#cardTable::item {{ padding: 0 {sp['s']}px; border-bottom: 1px solid {LINE}; }}
+QTableWidget#cardTable::item:selected {{ background: {SURFACE_HIGH}; color: {TEXT}; }}
 QMenu {{ background: {SURFACE_HIGH}; color: {TEXT}; border: 1px solid {LINE_STRONG}; padding: {sp['xs']}px;
          border-radius: {r['field']}px; }}
 QMenu::item {{ padding: {sp['s'] - 2}px {sp['xl']}px; border-radius: 6px; }}
@@ -311,6 +378,197 @@ QSlider::groove:horizontal {{ height: 4px; background: {SURFACE_HIGH}; border-ra
 QSlider::sub-page:horizontal {{ background: {TEXT_MUTED}; border-radius: 2px; }}
 QSlider::handle:horizontal {{ width: 16px; margin: -6px 0; border-radius: 8px; background: {TEXT}; }}
 """
+
+
+# --- Pieces the windows are built from ---------------------------------------------
+
+class _Ground(QObject):
+    """Paints the README picture's ground under a window: a diagonal from INK
+    to a bluer shade, a faint green glow up left and a cool one down right.
+    Painted only when Qt paints the window anyway; nothing runs while idle."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Paint:
+            try:
+                paint_ground(obj, event.rect())
+            except Exception as e:  # noqa: BLE001 — an exception here would end the program (PyQt6)
+                print(f"ground: {e}", file=sys.stderr)
+        return False
+
+
+def paint_ground(widget, clip=None) -> None:
+    from PyQt6.QtCore import QPointF
+    from PyQt6.QtGui import QLinearGradient, QPainter, QRadialGradient
+    w, h = widget.width(), widget.height()
+    p = QPainter(widget)
+    if clip is not None:
+        p.setClipRect(clip)
+    line = QLinearGradient(0, 0, w, h)
+    line.setColorAt(0, QColor(GROUND_FROM))
+    line.setColorAt(1, QColor(GROUND_TO))
+    p.fillRect(widget.rect(), line)
+    for (x, y, radius), rgba in (((0.25 * w, 0.18 * h, 0.7 * max(w, h)), GLOW_SIGNAL),
+                                 ((0.95 * w, 1.0 * h, 0.8 * max(w, h)), GLOW_BLUE)):
+        glow = QRadialGradient(QPointF(x, y), radius)
+        c = QColor(*rgba)
+        glow.setColorAt(0, c)
+        c.setAlpha(rgba[3] // 3)          # a soft falloff, as a blur would give
+        glow.setColorAt(0.45, c)
+        c.setAlpha(0)
+        glow.setColorAt(1, c)
+        p.fillRect(widget.rect(), glow)
+    p.end()
+
+
+def ground(widget) -> None:
+    """Give a window the ground of the README picture (once)."""
+    if getattr(widget, "_ground", None) is None:
+        widget._ground = _Ground(widget)
+        widget.installEventFilter(widget._ground)
+        widget.update()
+
+
+def _plain_layout(layout, spacing=None):
+    layout.setContentsMargins(0, 0, 0, 0)
+    if spacing is not None:
+        layout.setSpacing(spacing)
+    return layout
+
+
+class Card(QFrame):
+    """A rounded panel a shade lighter than the ground; body is its layout.
+    With a title (and a note under it) it reads as one section."""
+
+    def __init__(self, title: str = "", note: str = "", parent=None, pad: str = "l"):
+        from PyQt6.QtWidgets import QVBoxLayout
+        super().__init__(parent)
+        self.setObjectName("card")
+        self.body = QVBoxLayout(self)
+        p = SPACE[pad] + SPACE["xs"]
+        self.body.setContentsMargins(p, SPACE[pad], p, p)
+        self.body.setSpacing(SPACE["m"])
+        self.title = self.note = None
+        if title:
+            self.title = label(title, "cardTitle")
+            self.body.addWidget(self.title)
+        if note:
+            self.note = label(note, "cardNote", wrap=True)
+            self.body.addWidget(self.note)
+            if self.title is not None:
+                self.body.insertSpacing(1, -SPACE["xs"])
+
+
+def label(text: str, name: str = "", wrap: bool = False):
+    """A QLabel with one of the style sheet's names (cardTitle, cardNote,
+    overline, chip, statValue, statLabel, formLabel)."""
+    from PyQt6.QtWidgets import QLabel
+    lbl = QLabel(text)
+    if name:
+        lbl.setObjectName(name)
+    lbl.setWordWrap(wrap)
+    return lbl
+
+
+def form_layout():
+    """A form for a card: labels muted on the left, fields growing."""
+    from PyQt6.QtWidgets import QFormLayout
+    f = QFormLayout()
+    f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    f.setHorizontalSpacing(SPACE["l"])
+    f.setVerticalSpacing(SPACE["m"] - 2)
+    f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    return f
+
+
+def mute_form_labels(form) -> None:
+    """The text labels of a form's rows, muted (formLabel)."""
+    from PyQt6.QtWidgets import QFormLayout, QLabel
+    for row in range(form.rowCount()):
+        item = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
+        w = item.widget() if item is not None else None
+        if isinstance(w, QLabel) and not w.objectName():
+            w.setObjectName("formLabel")
+
+
+def align_forms(forms) -> None:
+    """The label columns of forms in cards one under the other, equally wide."""
+    from PyQt6.QtWidgets import QFormLayout
+    labels = []
+    for form in forms:
+        for row in range(form.rowCount()):
+            item = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
+            if item is not None and item.widget() is not None:
+                labels.append(item.widget())
+    width = max((w.sizeHint().width() for w in labels), default=0)
+    for w in labels:
+        w.setMinimumWidth(width)
+
+
+class KeyCap(QWidget):
+    """A key as in the README picture: a rounded cap with a dark edge below,
+    pressed down a little while it is held (set_pressed)."""
+    DROP = 5
+
+    def __init__(self, text: str = "", parent=None, size: int = TYPE["lead"]):
+        super().__init__(parent)
+        self._text, self._pressed, self._size = text, False, size
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+    def _font(self) -> QFont:
+        f = QFont(self.font())
+        if heading_family():
+            f.setFamily(heading_family())
+        f.setPixelSize(self._size)
+        f.setWeight(QFont.Weight.DemiBold)
+        return f
+
+    def sizeHint(self):
+        from PyQt6.QtCore import QSize
+        from PyQt6.QtGui import QFontMetrics
+        m = QFontMetrics(self._font())
+        h = m.height() + 2 * SPACE["m"] + 4
+        return QSize(max(h + 6, m.horizontalAdvance(self._text) + 2 * SPACE["l"] + 4), h + self.DROP)
+
+    def text(self) -> str:
+        return self._text
+
+    def setText(self, text: str) -> None:
+        if text != self._text:
+            self._text = text
+            self.updateGeometry()
+            self.update()
+
+    def set_pressed(self, on: bool) -> None:
+        if on != self._pressed:
+            self._pressed = on
+            self.update()
+
+    def paintEvent(self, event):
+        from PyQt6.QtCore import QRectF
+        from PyQt6.QtGui import QLinearGradient, QPainter, QPen
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height() - self.DROP
+        radius = min(12.0, h / 4)
+        p.setPen(Qt.PenStyle.NoPen)
+        shadow = QColor(KEY_SHADOW)
+        shadow.setAlpha(180)
+        p.setBrush(shadow)
+        p.drawRoundedRect(QRectF(0.5, self.DROP, w - 1, h - 0.5), radius, radius)
+        top = self.DROP - 1 if self._pressed else 0
+        cap = QRectF(0.5, top + 0.5, w - 1, h - 1)
+        fill = QLinearGradient(0, top, 0, top + h)
+        fill.setColorAt(0, QColor(KEY_TOP))
+        fill.setColorAt(1, QColor(KEY_BOTTOM))
+        p.setBrush(fill)
+        edge = QColor(SIGNAL if self._pressed else "#ffffff")
+        edge.setAlpha(150 if self._pressed else 26)
+        p.setPen(QPen(edge, 1))
+        p.drawRoundedRect(cap, radius, radius)
+        p.setFont(self._font())
+        p.setPen(QColor(SIGNAL_BRIGHT if self._pressed else TEXT))
+        p.drawText(cap, Qt.AlignmentFlag.AlignCenter, self._text)
+        p.end()
 
 
 def apply(app) -> None:
@@ -339,6 +597,8 @@ class _GrowDialogs(QObject):
             if (event.type() == QEvent.Type.Show and isinstance(obj, QDialog) and obj.isWindow()
                     and not obj.property("_grown")):
                 obj.setProperty("_grown", True)
+                if not obj.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground):
+                    ground(obj)
                 want = obj.sizeHint()
                 if want.height() > obj.height() or want.width() > obj.width():
                     obj.resize(max(obj.width(), want.width()), max(obj.height(), want.height()))
