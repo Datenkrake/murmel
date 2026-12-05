@@ -1765,6 +1765,12 @@ class MainWindow(QMainWindow):
             self._learn_take = name in core.learn_keys(self.cfg)
             if self._learn_take:
                 self._learn_key_name = name             # the learn window names the key you use
+                if not self._learn_window_open():
+                    # The learn key first opens the window with the last dictation;
+                    # only takes while it is open are recorded (tests of the word).
+                    self._learn_take = False
+                    self.on_learn(self.last_text, getattr(self, "_last_audio", None))
+                    return
             if self.start_recording():
                 self.recording_active = True
                 self._session_toggle = toggle
@@ -1932,6 +1938,7 @@ class MainWindow(QMainWindow):
             return
         # On one line: a line break would be an Enter in a console and send half a sentence.
         text = " ".join(text.split())
+        self._last_audio = audio        # for the learn key (learn.py); in memory only, until the next one
         self.bridge.transcribed.emit(text)
         self._remember(text, secs, ctx)
 
@@ -1951,9 +1958,17 @@ class MainWindow(QMainWindow):
             self._history_win.refresh()
 
     # ------------------------------------------------------------------ learning words (learn.py)
+    def _learn_window_open(self):
+        win = getattr(self, "_learn_win", None)
+        try:
+            return win is not None and win.isVisible()
+        except RuntimeError:                # closed: Qt has deleted it
+            return False
+
     def on_learn(self, heard, audio):
-        """A take with the learn key: the first opens the learn window, every
-        further one while it is open is one more try of the same word."""
+        """The learn key: opens the learn window with the last dictation
+        (heard, audio); a take with it while the window is open is one more
+        test of the word."""
         import learn
         self.set_status("ready", tr("Ready"))
         win = getattr(self, "_learn_win", None)

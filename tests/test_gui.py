@@ -489,38 +489,52 @@ def test_the_pill_shows_while_dictating_and_fades_after(window, app):
     window.set_status("recording", "Recording...")                                 # nothing to show
 
 
-def test_the_learn_key_dictates_into_a_window_and_more_takes_prove_it(window, app, monkeypatch):
+def test_the_learn_key_learns_from_the_last_dictation_and_tests_it_in_sentences(window, app, monkeypatch):
     import learn
     kept = []
     monkeypatch.setattr(learn, "save_sample", lambda right, audio: kept.append(right) or "x.wav")
     window.cfg.update(learn_keys=["f10"], vocabulary="", word_samples_days=30)
-    window._hotkey_name = lambda: "f10"
+    key = ["f9"]
+    window._hotkey_name = lambda: key[0]
 
-    def take():
+    def press_release():
         window.on_press()                               # toggle: tap to start, tap to stop
         window.on_release()
         window.key_held = False
-        window.on_press()
-        window.on_release()
-        window.key_held = False
-    take()
-    assert wait_for(lambda: getattr(window, "_learn_win", None) is not None, app, timeout=3)
+
+    press_release()                                     # a normal dictation...
+    press_release()
+    assert wait_for(lambda: window.typed, app, timeout=3)
+    assert window.typed == ["Hallo Welt, das ist ein Test. "]
+    n = len(window.transcribed)
+    key[0] = "f10"
+    press_release()                                     # ...then the learn key: no new recording
     win = window._learn_win
-    assert window.typed == []                           # nothing typed into the program
-    assert win.edit.text() == "Hallo Welt, das ist ein Test" and win.edit.selectedText() == win.edit.text()
-    win.edit.setText("Datenkrake")                      # typing replaces the selection
-    win.edit.returnPressed.emit()                       # Enter: the spelling is confirmed
-    assert win.practising and win.edit.isReadOnly()
-    assert win.variants() == ["Hallo Welt, das ist ein Test"]
-    take()                                              # one more try, heard the same way
+    assert win.isVisible() and not window.recording_active and len(window.transcribed) == n
+    assert win.edit.text() == "Hallo Welt, das ist ein Test." and win.takes[0]["audio"] is not None
+    win.edit.setText("Hallo Datenkrake, das ist ein Test.")      # the wrong word fixed in the sentence
+    win.edit.returnPressed.emit()                       # Enter: confirmed
+    assert win.practising and win.right == "Datenkrake" and win.variants() == ["Welt"]
+    press_release()                                     # a test take, in the same sentence...
+    press_release()
     assert wait_for(lambda: len(win.takes) == 2, app, timeout=3)
-    assert win.variants() == ["Hallo Welt, das ist ein Test"]   # once, not twice
-    win.takes[1]["box"].setChecked(False)
-    win.takes[0]["box"].setChecked(False)               # a real phrase: no rule for it
+    assert win.takes[1]["variant"] == "Welt"            # ...heard wrong in the same place
+    assert win.variants() == ["Welt"]                   # once, not twice
+    assert window.typed == ["Hallo Welt, das ist ein Test. "]   # a test take is not typed
     win.edit.returnPressed.emit()                       # Enter: learn it
-    assert window.cfg["vocabulary"] == "Datenkrake"
+    assert "Welt -> Datenkrake" in window.cfg["vocabulary"]
     assert kept == ["Datenkrake", "Datenkrake"]         # both takes, as Privacy allows
-    assert not history.HISTORY_PATH.exists()            # a learning take is no dictation
+
+
+def test_a_word_said_right_can_be_learned_as_it_is(app):
+    import learn
+    win = learn.LearnWindow("Ruf Datenkrake an.", None, "F10")
+    win.open()
+    win.edit.returnPressed.emit()                       # nothing changed, nothing selected
+    assert not win.practising
+    win.edit.setSelection(4, 10)                        # "Datenkrake"
+    win.edit.returnPressed.emit()
+    assert win.right == "Datenkrake" and win.variants() == []
 
 
 def test_esc_in_the_learn_window_learns_nothing(app):
@@ -529,7 +543,7 @@ def test_esc_in_the_learn_window_learns_nothing(app):
     win = learn.LearnWindow("Murmel.", None, "F10")
     win.learned.connect(lambda r, h: got.append((r, h)))
     win.open()
-    assert win.edit.text() == "Murmel"
+    assert win.edit.text() == "Murmel."
     win.keyPressEvent(type("E", (), {"key": lambda self: gui.Qt.Key.Key_Escape})())
     assert got == [] and not win.isVisible()
 

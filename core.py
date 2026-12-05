@@ -913,6 +913,51 @@ def clean_heard(text):
     return " ".join((text or "").split()).strip(" .,;:!?…")
 
 
+def _bare(word):
+    return word.strip(" .,;:!?…\"'„“”‚‘’()").lower()
+
+
+def changed_words(before, after):
+    """The words a correction changed: (as they were, as they are now), the
+    words both sentences share at the start and the end left out.
+    ("Das ist Daten Krake.", "Das ist Datenkrake.") -> ("Daten Krake", "Datenkrake")."""
+    a, b = (before or "").split(), (after or "").split()
+    i = 0
+    while i < min(len(a), len(b)) and a[i] == b[i]:
+        i += 1
+    j = 0
+    while j < min(len(a), len(b)) - i and a[-1 - j] == b[-1 - j]:
+        j += 1
+    return clean_heard(" ".join(a[i:len(a) - j])), clean_heard(" ".join(b[i:len(b) - j]))
+
+
+def says(text, word):
+    """Whether a transcript has the word or phrase in it (case and spacing aside)."""
+    return bool(word) and f" {_bare(word)} " in f" {' '.join(_bare(w) for w in (text or '').split())} "
+
+
+def misheard_as(sentence, right, said):
+    """How a new take heard the word: the words of said that stand where right
+    stands in sentence (the corrected one). "" when said has the word, or
+    is too unlike sentence to tell (another sentence altogether)."""
+    import difflib
+    if says(said, right):
+        return ""
+    ref, got = [_bare(w) for w in sentence.split()], said.split()
+    want = [_bare(w) for w in right.split()]
+    start = next((k for k in range(len(ref) - len(want) + 1) if ref[k:k + len(want)] == want), None)
+    if start is None or not got:
+        return ""
+    m = difflib.SequenceMatcher(None, ref, [_bare(w) for w in got], autojunk=False)
+    if m.ratio() < 0.5:
+        return ""
+    end, picked = start + len(want), []
+    for tag, i1, i2, j1, j2 in m.get_opcodes():
+        if i1 < end and i2 > start and tag != "equal":
+            picked.extend(range(j1, j2))
+    return clean_heard(" ".join(got[k] for k in sorted(set(picked))))
+
+
 def learn_vocabulary(vocabulary, right, heard=()):
     """The vocabulary text with right learned: a "heard -> right" line for
     every way the recognizer heard it differently (heard: one or a list),

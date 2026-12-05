@@ -342,3 +342,18 @@ def test_one_learn_key_becomes_a_list(tmp_path, monkeypatch):
     cfg = core.load_config()
     assert cfg["learn_keys"] == ["mic_key"] and "learn_key" not in cfg
     assert core.learn_keys(dict(cfg, key="mic_key")) == []        # a dictation key cannot learn too
+
+
+def test_a_correction_counts_only_the_words_it_changed():
+    assert core.changed_words("Das liegt im Daten Krake Repository.", "Das liegt im Datenkrake Repository.") == \
+        ("Daten Krake", "Datenkrake")
+    assert core.changed_words("Hallo Welt, wie geht's", "Hallo Datenkrake, wie geht's") == ("Welt", "Datenkrake")
+    assert core.changed_words("Gleich", "Gleich") == ("", "")
+
+
+def test_a_test_take_shows_how_the_word_was_heard_in_its_place():
+    ref = "Das liegt im Datenkrake Repository."
+    assert core.misheard_as(ref, "Datenkrake", "Das liegt im Daten Krake Repository") == "Daten Krake"
+    assert core.misheard_as(ref, "Datenkrake", "Das liegt im datenkrake repository.") == ""   # right
+    assert core.misheard_as(ref, "Datenkrake", "Wir gehen morgen ins Kino") == ""            # can't tell
+    assert core.says("Schick es an Datenkrake.", "datenkrake") and not core.says("Daten Krake", "Datenkrake")

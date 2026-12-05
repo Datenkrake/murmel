@@ -173,11 +173,16 @@ DE = {
         "Diktiere mit dieser Taste ein Wort oder eine kurze Wendung: Murmel zeigt, was es\ngehört hat, du korrigierst es bei Bedarf, und Enter bringt es Murmel bei.",
     "Murmel — Learn a word": "Murmel — Wort lernen",
     "Learn a word": "Wort lernen",
-    "Heard: “{heard}”": "Gehört: „{heard}“",
-    "Nothing heard — type it": "Nichts gehört — tippe es ein",
-    "Enter confirms the spelling, Esc cancels": "Enter bestätigt die Schreibweise, Esc bricht ab",
-    "Say it again with {key}, as often as you like, mumbled too. Enter learns it, Esc cancels.":
-        "Sag es nochmal mit {key}, so oft du willst, auch genuschelt. Enter lernt es, Esc bricht ab.",
+    "Fix the wrong word: double-click it and type the right one.":
+        "Korrigiere das falsche Wort: Doppelklick darauf und tippe das richtige.",
+    "Nothing dictated yet: type the word.": "Noch nichts diktiert: tippe das Wort ein.",
+    "Enter confirms, Esc cancels": "Enter bestätigt, Esc bricht ab",
+    "Change the wrong word first, or select a word to learn it as it is.":
+        "Ändere zuerst das falsche Wort, oder markiere ein Wort, um es so zu lernen.",
+    "Learning “{right}” instead of “{heard}”.": "Lerne „{right}“ statt „{heard}“.",
+    "Learning “{right}”.": "Lerne „{right}“.",
+    "To test it, say a sentence with it using {key}, as often as you like. Enter learns it, Esc cancels.":
+        "Zum Testen sag mit {key} einen Satz damit, so oft du willst. Enter lernt es, Esc bricht ab.",
     "the learn key": "der Lerntaste",
     "{right} of {n} heard right": "{right} von {n} richtig gehört",
     "{k} of {n} when preferred": "{k} von {n} mit Vorzug",

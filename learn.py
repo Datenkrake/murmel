@@ -1,11 +1,16 @@
-"""Learning a word: the window after a take with the learn key.
+"""Learning a word from a mistake: the window the learn key opens.
 
-1. A take with the learn key opens the window with what was heard, all
-   selected. Typing replaces it with the right spelling; Enter confirms it.
-2. Then every further take with the learn key is one more try, said as
-   often and as mumbled as one likes. Each shows how it was heard: right,
-   or wrong and whether preferring the word would have fixed it. A wrongly
-   heard spelling becomes a "heard -> right" rule unless its box is cleared.
+1. The learn key opens the window with the last dictation: the sentence as
+   it was heard, with its audio (kept in memory only, until the next one).
+   Fix the wrong word in it (double-click it, type the right one); Enter
+   confirms. Only the changed words count (core.changed_words): "Daten
+   Krake" -> "Datenkrake". The model hears words better in a sentence than
+   alone, so this is also how the word is best learned.
+2. Then every take with the learn key is a test, said as often and as
+   mumbled as one likes, in any sentence with the word. Each shows whether
+   the word came out right, or how it was heard instead (core.misheard_as)
+   and whether preferring the word would have fixed it. A wrongly heard
+   spelling becomes a "heard -> right" rule unless its box is cleared.
 3. Enter learns it all (core.learn_vocabulary, the preference that got the
    most takes right, if any beats the plain model); Esc forgets it all.
 
@@ -29,7 +34,7 @@ import core
 import overlay
 from i18n import tr
 
-WIDTH = 480
+WIDTH = 580                # room for a sentence
 LIST_MAX_HEIGHT = 260
 NEVER = math.inf           # a take that comes out wrong however much the word is preferred
 INK = "rgb(26, 28, 34)"
@@ -82,10 +87,11 @@ class LearnWindow(QWidget):
                               " border-bottom: 2px solid rgba(0, 0, 0, 60); border-radius: 6px; padding: 1px 8px;")
             head.addWidget(key)
         v.addLayout(head)
-        first = core.clean_heard(heard)
-        self.edit = QLineEdit(first)
+        self.original = " ".join((heard or "").split())    # the sentence as it was heard
+        self.sentence = ""                                  # ...and as corrected
+        self.edit = QLineEdit(self.original)
         self.edit.setStyleSheet(
-            f"QLineEdit {{ color: {INK}; background: rgba(255, 255, 255, 185); font-size: 22px;"
+            f"QLineEdit {{ color: {INK}; background: rgba(255, 255, 255, 185); font-size: 18px;"
             f" {face}font-weight: 500;"
             " border: 1px solid rgb(206, 209, 216); border-radius: 12px; padding: 10px 14px;"
             " selection-background-color: rgba(26, 28, 34, 210); selection-color: white; }"
@@ -113,13 +119,14 @@ class LearnWindow(QWidget):
         self.summary.setStyleSheet(f"color: {INK}; font-size: 12px; font-weight: 600; background: transparent;")
         self.summary.hide()
         v.addWidget(self.summary)
-        heard_text = tr("Heard: “{heard}”", heard=first) if first else tr("Nothing heard — type it")
-        self.hint = QLabel(heard_text + "   ·   " + tr("Enter confirms the spelling, Esc cancels"))
+        first_hint = (tr("Fix the wrong word: double-click it and type the right one.") if self.original
+                      else tr("Nothing dictated yet: type the word."))
+        self.hint = QLabel(first_hint + "   ·   " + tr("Enter confirms, Esc cancels"))
         self.hint.setWordWrap(True)
         self.hint.setStyleSheet(f"color: {FAINT}; font-size: 12px; background: transparent;")
         v.addWidget(self.hint)
         self.setFixedWidth(WIDTH)
-        self.takes.append({"heard": first, "audio": audio, "need": None})
+        self.takes.append({"heard": self.original, "variant": "", "audio": audio, "need": None})
         self.adjustSize()
 
     # -- what the app calls ---------------------------------------------------
@@ -130,16 +137,19 @@ class LearnWindow(QWidget):
 
     def add_take(self, heard: str, audio):
         """One more take with the learn key while the window is open."""
-        take = {"heard": core.clean_heard(heard), "audio": audio, "need": None}
+        heard = " ".join((heard or "").split())
+        if not self.practising:
+            # Before the word is confirmed a new take simply takes the place of the sentence.
+            self.original = heard
+            self.takes[0].update(heard=heard, audio=audio)
+            self.edit.setText(heard)
+            return
+        take = {"heard": heard, "variant": core.misheard_as(self.sentence, self.right, heard),
+                "audio": audio, "need": None}
         self.takes.append(take)
-        if self.practising:
-            self._add_row(len(self.takes) - 1)
-            self._check(len(self.takes) - 1)
-            self._summarise()
-        else:
-            # Before the spelling is confirmed a new take simply replaces the text.
-            self.edit.setText(take["heard"])
-            self.edit.selectAll()
+        self._add_row(len(self.takes) - 1)
+        self._check(len(self.takes) - 1)
+        self._summarise()
 
     def open(self, pill=None):
         """pill: (where the pill shows, "bottom" or "top"), from
@@ -151,7 +161,7 @@ class LearnWindow(QWidget):
         self.raise_()
         self.activateWindow()
         self.edit.setFocus()
-        self.edit.selectAll()
+        self.edit.end(False)
         # A window manager that stops other programs from taking the focus
         # (Cinnamon does) still hands it over when asked through xdotool.
         QTimer.singleShot(120, self._make_active)
@@ -187,14 +197,30 @@ class LearnWindow(QWidget):
 
     def _enter(self):
         if not self.practising:
-            right = core.clean_heard(self.edit.text())
+            edited = " ".join(self.edit.text().split())
+            if not self.original:
+                heard, right = "", core.clean_heard(edited)
+            else:
+                heard, right = core.changed_words(self.original, edited)
+                if not right and self.edit.hasSelectedText():      # right as it is: learn it as a term
+                    heard, right = "", core.clean_heard(self.edit.selectedText())
             if not right:
+                self.hint.setText(tr("Change the wrong word first, or select a word to learn it as it is."))
                 return
             self.right = right
-            self.edit.setText(right)
+            self.sentence = edited if self.original else right
+            self.takes[0]["variant"] = heard
+            self.edit.setText(self.sentence)
             self.edit.setReadOnly(True)
-            self.hint.setText(tr("Say it again with {key}, as often as you like, mumbled too. "
-                                 "Enter learns it, Esc cancels.", key=self.key_name or tr("the learn key")))
+            at = self.sentence.lower().find(right.lower())
+            self.edit.setCursorPosition(0)
+            if at > 0:                                  # the word in view
+                self.edit.setCursorPosition(min(len(self.sentence), at + len(right) + 12))
+            learning = (tr("Learning “{right}” instead of “{heard}”.", right=right, heard=heard) if heard
+                        else tr("Learning “{right}”.", right=right))
+            self.hint.setText(learning + " " + tr("To test it, say a sentence with it using {key}, as often as you "
+                                                  "like. Enter learns it, Esc cancels.",
+                                                  key=self.key_name or tr("the learn key")))
             self.scroll.show()
             self.summary.show()
             if self._make_recognizer is not None:
@@ -216,18 +242,26 @@ class LearnWindow(QWidget):
         row.setStyleSheet("QWidget#take { background: rgba(255, 255, 255, 95); border-radius: 10px; }")
         h = QHBoxLayout(row)
         h.setContentsMargins(12, 5, 12, 5)
-        heard = take["heard"] or tr("(nothing)")
-        if take["heard"] == self.right:
-            mark = QLabel(f"✓  {heard}")
+        sentence = take["heard"] or tr("(nothing)")
+        variant = take["variant"]
+        if core.says(take["heard"], self.right):
+            mark = QLabel(f"✓  {elide(sentence)}")
+            mark.setToolTip(sentence)
             mark.setStyleSheet(f"color: {RIGHT}; font-size: 14px; font-weight: 600; background: transparent;")
             take["box"] = None
             h.addWidget(mark, 1)
+        elif not variant:
+            # Wrong, but where: another sentence, or the word left out.
+            mark = QLabel(f"✗  {elide(sentence)}")
+            mark.setToolTip(sentence)
+            mark.setStyleSheet(f"color: {WRONG}; font-size: 14px; background: transparent;")
+            take["box"] = None
+            h.addWidget(mark, 1)
         else:
-            box = QCheckBox(f"✗  {heard}")
-            box.setChecked(bool(take["heard"]))
-            box.setEnabled(bool(take["heard"]))
-            box.setToolTip(tr("Ticked: “{heard}” is turned into “{right}” in every dictation.",
-                              heard=heard, right=self.right))
+            box = QCheckBox(f"✗  “{variant}”")
+            box.setChecked(True)
+            box.setToolTip(sentence + "\n" + tr("Ticked: “{heard}” is turned into “{right}” in every dictation.",
+                                                heard=variant, right=self.right))
             import theme
             box.setStyleSheet(f"QCheckBox {{ color: {WRONG}; font-size: 14px; background: transparent; }}"
                               " QCheckBox::indicator { background: rgba(255, 255, 255, 200);"
@@ -236,7 +270,8 @@ class LearnWindow(QWidget):
                               f" image: url({theme.arrow_dir()}/check.svg); }}")
             take["box"] = box
             h.addWidget(box, 1)
-        note = QLabel(tr("checking …") if self._jobs is not None and take["heard"] != self.right else "")
+        note = QLabel(tr("checking …") if self._jobs is not None and not core.says(take["heard"], self.right)
+                      else "")
         note.setStyleSheet(f"color: {FAINT}; font-size: 12px; background: transparent;")
         take["note"] = note
         h.addWidget(note)
@@ -277,7 +312,7 @@ class LearnWindow(QWidget):
     def _on_checked(self, i, need):
         import local_stt
         take = self.takes[i]
-        if take["heard"] == self.right:
+        if core.says(take["heard"], self.right):
             need = 0.0                       # heard right as Murmel decodes now: nothing to prefer
         elif need == 0:
             # Heard wrong as Murmel decodes now, right in the search that can
@@ -296,7 +331,7 @@ class LearnWindow(QWidget):
 
     def _summarise(self):
         n = len(self.takes)
-        plain = sum(1 for t in self.takes if t["heard"] == self.right)
+        plain = sum(1 for t in self.takes if core.says(t["heard"], self.right))
         text = tr("{right} of {n} heard right", right=plain, n=n)
         needs = [t["need"] for t in self.takes if t["need"] is not None]
         if self._jobs is not None and len(needs) < n:
@@ -315,8 +350,8 @@ class LearnWindow(QWidget):
         out = {}
         for t in self.takes:
             box = t.get("box")
-            if box is not None and box.isChecked() and t["heard"]:
-                out.setdefault(t["heard"].lower(), t["heard"])
+            if box is not None and box.isChecked() and t["variant"]:
+                out.setdefault(t["variant"].lower(), t["variant"])
         return list(out.values())
 
     def bonus(self):
@@ -347,6 +382,10 @@ class LearnWindow(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 17, 17)
         p.end()
+
+
+def elide(text: str, n: int = 48) -> str:
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
 
 
 def slug(text: str) -> str:

@@ -22,13 +22,15 @@ Windows and macOS). What it changes:
 - **Hold or toggle per hotkey.** Up to five hotkeys, each set to *Hold* (speak while the key is
   down) or *Toggle* (tap to start, tap again to insert). Caps Lock toggles unless set otherwise,
   and its light follows the recording.
-- **Teach it words.** Dictate a name or a short phrase with a *Learn a word* key (up to three, for
-  keyboards with different keys): a window shows
-  what Murmel heard, all selected. Type the right spelling over it and press Enter. Then say it
-  again with the same key, as often as you like, mumbled too: each try shows how it was heard and
-  whether preferring the word would have fixed it. Enter learns it: every misheard spelling becomes
-  a "heard -> right" rule, and the word is preferred in recognition only if that got more tries
-  right, so everything else stays fast.
+- **Learn from mistakes.** When a word comes out wrong, press a *Learn a word* key (up to three,
+  for keyboards with different keys): a window shows your last dictation. Fix the wrong word in
+  the sentence (double-click it, type the right one) and press Enter; only the words you changed
+  count ("Daten Krake" -> "Datenkrake"). Then, if you like, test it with the same key in any
+  sentence with the word, mumbled too: each test shows whether the word came out right, or how it
+  was heard instead and whether preferring the word would have fixed it. Enter learns it: every
+  misheard spelling becomes a "heard -> right" rule, and the word is preferred in recognition only
+  if that got more tests right. Learning in sentences is on purpose: the model hears a word better
+  among others than alone, so the rules fit how you actually dictate.
 - **Private by default.** Recordings of your dictations are never stored; *Settings → Privacy*
   shows what is kept (the text history, recordings of learned words if you want them), where, and
   for how long, with Off and Delete now for each.
