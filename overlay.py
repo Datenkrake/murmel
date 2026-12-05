@@ -37,6 +37,16 @@ ATTACK, RELEASE = 0.55, 0.12   # how fast the bars follow a louder / a quieter s
 GAIN = 7.0                     # speech at a peak of ~0.15 fills the bars
 
 
+def place(area, position="bottom"):
+    """The pill's rectangle in a work area: centred, MARGIN from its top or
+    bottom edge. From x/y and width/height, not QRect's center() and
+    bottom(): those count the last pixel inside (left + width - 1), which
+    put the pill 1 px left of the centre and 1 px too high (29 px up)."""
+    x = area.x() + (area.width() - WIDTH) // 2
+    y = area.y() + MARGIN if position == "top" else area.y() + area.height() - MARGIN - HEIGHT
+    return QRect(x, y, WIDTH, HEIGHT)
+
+
 class DictationPill(QWidget):
     def __init__(self, level=lambda: 0.0, position="bottom"):
         """level() -> the microphone level now, 0..1. position: "bottom" or "top"."""
@@ -106,9 +116,7 @@ class DictationPill(QWidget):
         """Where the pill shows (or would show) on the screen with the pointer,
         and whether that is "top" or "bottom": the learn window sits next to it."""
         screen = QGuiApplication.screenAt(self.cursor().pos()) or QGuiApplication.primaryScreen()
-        area = screen.availableGeometry()
-        y = area.top() + MARGIN if self._position == "top" else area.bottom() - MARGIN - HEIGHT
-        return QRect(area.center().x() - WIDTH // 2, y, WIDTH, HEIGHT), self._position
+        return place(screen.availableGeometry(), self._position), self._position
 
     def _place(self):
         self.move(self.spot()[0].topLeft())
