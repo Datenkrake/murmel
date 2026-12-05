@@ -1,16 +1,18 @@
 """Other sound turned down while you dictate ("ducking").
 
-When a take starts, every stream that plays (music, a video, a call) is
-lowered or muted through PulseAudio/PipeWire (pactl); when it ends, each one
-gets its own volume back. A stream whose volume you changed meanwhile keeps
-your change. Streams that start during the take are left alone.
+When a take starts, every stream that plays on this computer (music, a video,
+a call) is lowered or muted through PulseAudio/PipeWire (pactl), and so is
+every Music Assistant player that plays, when one is set up (configure()):
+speakers elsewhere in the room are heard by the microphone too. When the take
+ends, each gets its own volume back. One whose volume you changed meanwhile
+keeps your change; one that starts during the take is left alone.
 
 What was changed is also written to a small file in the runtime directory, so
 a Murmel that is killed or crashes mid-take still puts the sound back the
 next time it starts.
 
-All pactl calls run on one worker thread, in order: pressing the key never
-waits for them, and a restore always comes after its duck.
+All calls run on one worker thread, in order: pressing the key never waits for
+them, and a restore always comes after its duck.
 """
 import json
 import os
@@ -18,15 +20,32 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import requests
+
 import core
 
 MODES = ("off", "lower", "mute")
-LOWER_TO = 0.2          # "lower": a fifth of each stream's own volume
+LOWER_TO = 0.2          # "lower": a fifth of each one's own volume
 STATE = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "murmel-ducked.json"
+MA_TIMEOUT_S = 3
 
 _worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="duck")
-_saved = {}             # stream index -> {"volume": [raw per channel], "set": [...], "mute": bool}
+# What was changed, to put back: "pa:<stream index>" -> {"volume": [raw per
+# channel], "set": [...]} or {"mute": True}; "ma:<player id>" -> {"volume": 0..100,
+# "set": 0..100} or {"mute": True}.
+_saved = {}
+_ma = None              # (url, token) of Music Assistant, or None
 
+
+def configure(cfg):
+    """Music Assistant from the settings: its address and an API token."""
+    global _ma
+    url = (cfg.get("music_assistant_url") or "").strip().rstrip("/")
+    token = (cfg.get("music_assistant_token") or "").strip()
+    _ma = (url, token) if url and token else None
+
+
+# -- this computer (PulseAudio/PipeWire) ---------------------------------------
 
 def _pactl(*args, out=False):
     r = subprocess.run(["pactl", *args], check=False, capture_output=True, text=True, timeout=3)
@@ -49,6 +68,79 @@ def _set_volume(index, raw):
     _pactl("set-sink-input-volume", str(index), *map(str, raw))
 
 
+def _duck_local(mode):
+    for index, (volume, muted) in _streams().items():
+        if mode == "mute":
+            if not muted:
+                _pactl("set-sink-input-mute", str(index), "1")
+                _saved[f"pa:{index}"] = {"mute": True}
+        else:
+            low = [int(v * LOWER_TO) for v in volume]
+            _set_volume(index, low)
+            _saved[f"pa:{index}"] = {"volume": volume, "set": low}
+
+
+def _restore_local(saved):
+    now = _streams()
+    for index, was in saved.items():
+        if index not in now:            # a stream that ended needs nothing
+            continue
+        volume, muted = now[index]
+        if was.get("mute"):
+            if muted:
+                _pactl("set-sink-input-mute", str(index), "0")
+        elif volume == was["set"]:      # not changed by hand meanwhile
+            _set_volume(index, was["volume"])
+
+
+# -- Music Assistant ------------------------------------------------------------
+
+def _ma_call(command, **args):
+    url, token = _ma
+    r = requests.post(f"{url}/api", json={"command": command, "args": args, "message_id": command},
+                      headers={"Authorization": f"Bearer {token}"}, timeout=MA_TIMEOUT_S)
+    r.raise_for_status()
+    data = r.json()
+    if isinstance(data, dict) and "error_code" in data:
+        raise RuntimeError(f"Music Assistant: {data.get('details') or data['error_code']}")
+    return data.get("result", data) if isinstance(data, dict) else data
+
+
+def _playing(p):
+    return p.get("available") and (p.get("playback_state") or p.get("state")) == "playing"
+
+
+def _duck_ma(mode):
+    for p in _ma_call("players/all"):
+        if not _playing(p) or p.get("type") == "group":    # a group's members are players themselves
+            continue
+        pid, volume = p["player_id"], p.get("volume_level")
+        if mode == "mute":
+            if "volume_mute" in (p.get("supported_features") or []) and not p.get("volume_muted"):
+                _ma_call("players/cmd/volume_mute", player_id=pid, muted=True)
+                _saved[f"ma:{pid}"] = {"mute": True}
+        elif isinstance(volume, int) and volume > 0:
+            low = max(1, round(volume * LOWER_TO))
+            _ma_call("players/cmd/volume_set", player_id=pid, volume_level=low)
+            _saved[f"ma:{pid}"] = {"volume": volume, "set": low}
+
+
+def _restore_ma(saved):
+    for pid, was in saved.items():
+        try:
+            p = _ma_call("players/get", player_id=pid)
+        except Exception:   # noqa: BLE001 - gone or unreachable: nothing to put back
+            core.log.warning("Music Assistant player %s not there to restore", pid)
+            continue
+        if was.get("mute"):
+            if p.get("volume_muted"):
+                _ma_call("players/cmd/volume_mute", player_id=pid, muted=False)
+        elif p.get("volume_level") == was["set"]:
+            _ma_call("players/cmd/volume_set", player_id=pid, volume_level=was["volume"])
+
+
+# -- both ---------------------------------------------------------------------
+
 def _write_state():
     try:
         if _saved:
@@ -62,37 +154,36 @@ def _write_state():
 def _duck(mode):
     if _saved:                      # still ducked from a take before: keep the first volumes
         return
-    for index, (volume, muted) in _streams().items():
-        if mode == "mute":
-            if muted:
-                continue
-            _pactl("set-sink-input-mute", str(index), "1")
-            _saved[index] = {"mute": True}
-        else:
-            low = [int(v * LOWER_TO) for v in volume]
-            _set_volume(index, low)
-            _saved[index] = {"volume": volume, "set": low}
+    try:
+        _duck_local(mode)           # first: it is the quick one
+    except Exception:   # noqa: BLE001 - Music Assistant still gets its turn
+        core.log.exception("ducking this computer's sound failed")
+    _write_state()
+    if _ma:
+        try:
+            _duck_ma(mode)
+        except Exception:   # noqa: BLE001
+            core.log.exception("ducking Music Assistant failed")
     _write_state()
     if _saved:
-        core.log.info("ducked %d stream(s): %s", len(_saved), mode)
+        core.log.info("ducked %d stream(s)/player(s): %s", len(_saved), mode)
 
 
 def _restore():
     if not _saved:
         return
-    now = _streams()
-    for index, was in list(_saved.items()):
-        index = int(index)
-        if index in now:            # a stream that ended needs nothing
-            volume, muted = now[index]
-            try:
-                if was.get("mute"):
-                    if muted:
-                        _pactl("set-sink-input-mute", str(index), "0")
-                elif volume == was["set"]:      # not changed by hand meanwhile
-                    _set_volume(index, was["volume"])
-            except RuntimeError:
-                core.log.exception("could not restore stream %s", index)
+    local = {int(k[3:]): v for k, v in _saved.items() if k.startswith("pa:")}
+    ma = {k[3:]: v for k, v in _saved.items() if k.startswith("ma:")}
+    try:
+        if local:
+            _restore_local(local)
+    except Exception:   # noqa: BLE001
+        core.log.exception("restoring this computer's sound failed")
+    try:
+        if ma and _ma:
+            _restore_ma(ma)
+    except Exception:   # noqa: BLE001
+        core.log.exception("restoring Music Assistant failed")
     _saved.clear()
     _write_state()
 
@@ -111,7 +202,7 @@ def duck(mode):
 
 
 def restore():
-    """Give every ducked stream its volume back. Safe to call when nothing is ducked."""
+    """Give everything ducked its volume back. Safe to call when nothing is ducked."""
     _worker.submit(_safely, _restore)
 
 
@@ -119,7 +210,7 @@ def recover():
     """At startup: put back what a Murmel that ended mid-take left ducked."""
     def load():
         try:
-            _saved.update({int(k): v for k, v in json.loads(STATE.read_text()).items()})
+            _saved.update(json.loads(STATE.read_text()))
         except (OSError, ValueError):
             return
         _restore()

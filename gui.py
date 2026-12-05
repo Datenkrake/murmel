@@ -524,6 +524,17 @@ class SettingsDialog(QDialog):
             self.learn_key_boxes.append(box)
             self.learn_key_rows.append(row)
 
+        self._section(f, tr("Music Assistant"))
+        self.ma_url_edit = QLineEdit(cfg.get("music_assistant_url", ""))
+        self.ma_url_edit.setPlaceholderText("http://192.168.1.10:8095")
+        self.ma_url_edit.setToolTip(tr("Speakers that play through Music Assistant are turned down\n"
+                                       "while you dictate as well, as \"Other sound\" says."))
+        f.addRow(tr("Address:"), self.ma_url_edit)
+        self.ma_token_edit = QLineEdit(cfg.get("music_assistant_token", ""))
+        self.ma_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ma_token_edit.setToolTip(tr("A long-lived token: in Music Assistant, Settings → your profile."))
+        f.addRow(tr("Token:"), self.ma_token_edit)
+
         self._section(f, tr("Speech recognition"))
         self.local_threads_box = QSpinBox()
         self.local_threads_box.setRange(1, cpu_max)
@@ -785,6 +796,8 @@ class SettingsDialog(QDialog):
             "pill":                  self.pill_box.currentData(),
             "duck":                  self.duck_box.currentData(),
             "echo_cancel":           self.echo_box.isChecked(),
+            "music_assistant_url":   self.ma_url_edit.text().strip(),
+            "music_assistant_token": self.ma_token_edit.text().strip(),
             "mode":                  self._key_modes().get(self.key_box.currentData(), "ptt"),
             "key":                   self.key_box.currentData(),
             "model":                 self.model_box.currentData(),
@@ -1154,6 +1167,7 @@ class MainWindow(QMainWindow):
         self._select_local_model()
         self.recorder = core.Recorder()
         self._apply_echo_cancel()
+        duck.configure(self.cfg)
         self.bridge = Bridge()
         self.bridge.hotkey_press.connect(self.on_press)
         self.bridge.hotkey_release.connect(self.on_release)
@@ -1415,6 +1429,7 @@ class MainWindow(QMainWindow):
             self.cfg.update(dlg.values())
             if bool(self.cfg.get("echo_cancel")) != old_echo:
                 self._apply_echo_cancel()
+            duck.configure(self.cfg)
             core.save_config(self.cfg)
             self._select_local_model()
             if not history.enabled(self.cfg):

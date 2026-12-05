@@ -183,6 +183,9 @@ DEFAULT_CONFIG = {
     "pill":                  "bottom",  # the animated pill while dictating: bottom | top | off
     "duck":                  "lower",   # other sound while dictating: off | lower | mute (duck.py)
     "echo_cancel":           False,     # take the computer's own sound out of the mic (echo.py)
+    # Music Assistant: its players are ducked too (duck.py). Empty: not used.
+    "music_assistant_url":   "",
+    "music_assistant_token": "",
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
     "ui_language":           "auto",   # auto (system) | en | de
     # Names and terms, one per line. Cloud providers get them as the Whisper

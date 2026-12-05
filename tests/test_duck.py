@@ -103,3 +103,73 @@ def test_the_echo_canceller_is_off_until_asked_for():
     import echo
     assert core.DEFAULT_CONFIG["echo_cancel"] is False
     assert "monitor.mode = true" in echo.CONFIG and echo.SOURCE in echo.CONFIG
+
+
+class FakeMA:
+    """Music Assistant players behind players/all, players/get and the volume commands."""
+
+    def __init__(self, players):
+        self.players = players
+
+    def __call__(self, command, **args):
+        if command == "players/all":
+            return [dict(p) for p in self.players.values()]
+        p = self.players[args["player_id"]]
+        if command == "players/get":
+            return dict(p)
+        if command == "players/cmd/volume_set":
+            p["volume_level"] = args["volume_level"]
+        elif command == "players/cmd/volume_mute":
+            p["volume_muted"] = args["muted"]
+
+
+@pytest.fixture
+def ma(monkeypatch, pulse):
+    fake = FakeMA({
+        "spiel": {"player_id": "spiel", "available": True, "playback_state": "playing", "type": "player",
+                  "volume_level": 25, "volume_muted": False, "supported_features": ["volume_set", "volume_mute"]},
+        "wohn": {"player_id": "wohn", "available": True, "playback_state": "idle", "type": "player",
+                 "volume_level": 40, "volume_muted": False, "supported_features": ["volume_set"]},
+    })
+    monkeypatch.setattr(duck, "_ma_call", fake)
+    duck.configure({"music_assistant_url": "http://ma:8095/", "music_assistant_token": "t"})
+    yield fake
+    duck.configure({})
+
+
+def test_a_playing_music_assistant_speaker_is_turned_down_and_back(ma, pulse):
+    duck.duck("lower")
+    duck.wait()
+    assert ma.players["spiel"]["volume_level"] == 5 and ma.players["wohn"]["volume_level"] == 40
+    assert pulse.streams[7]["volume"] == [10000, 10000]              # this computer's sound as well
+    duck.restore()
+    duck.wait()
+    assert ma.players["spiel"]["volume_level"] == 25 and pulse.streams[7]["volume"] == [50000, 50000]
+
+
+def test_a_music_assistant_speaker_is_muted_and_unmuted(ma):
+    duck.duck("mute")
+    duck.wait()
+    assert ma.players["spiel"]["volume_muted"] and not ma.players["wohn"]["volume_muted"]
+    duck.restore()
+    duck.wait()
+    assert not ma.players["spiel"]["volume_muted"]
+
+
+def test_music_assistant_away_still_ducks_this_computer(monkeypatch, pulse):
+    def down(command, **args):
+        raise OSError("unreachable")
+    monkeypatch.setattr(duck, "_ma_call", down)
+    duck.configure({"music_assistant_url": "http://ma:8095", "music_assistant_token": "t"})
+    try:
+        duck.duck("lower")
+        duck.restore()
+        duck.wait()
+        assert pulse.streams[7]["volume"] == [50000, 50000] and not duck._saved
+    finally:
+        duck.configure({})
+
+
+def test_without_a_token_music_assistant_is_not_used():
+    duck.configure({"music_assistant_url": "http://ma:8095", "music_assistant_token": ""})
+    assert duck._ma is None

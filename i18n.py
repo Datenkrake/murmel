@@ -213,6 +213,15 @@ DE = {
     "Turn it down": "Leiser stellen",
     "Mute it": "Stummschalten",
     "Leave it": "Nicht ändern",
+    "Music Assistant": "Music Assistant",
+    "Address:": "Adresse:",
+    "Token:": "Token:",
+    "Speakers that play through Music Assistant are turned down\n"
+    "while you dictate as well, as \"Other sound\" says.":
+        "Lautsprecher, die über Music Assistant spielen, werden beim Diktieren\n"
+        "ebenfalls leiser gestellt, wie es „Anderer Ton“ sagt.",
+    "A long-lived token: in Music Assistant, Settings → your profile.":
+        "Ein langlebiges Token: in Music Assistant unter Einstellungen → dein Profil.",
     "Take the computer's own sound out of the microphone": "Den eigenen Ton des Computers aus dem Mikrofon herausrechnen",
     "Echo cancellation, for laptop speakers and the built-in microphone.\n"
     "Speakerphones and headsets do this themselves. While loud sound plays\n"
