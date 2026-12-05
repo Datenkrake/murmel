@@ -64,9 +64,9 @@ Windows and macOS). What it changes:
 - **Light.** One process with two speech models, about 1.8 GB of memory.
 - **A Krake app.** Started with `--krake` (as `murmel.service`), it shows no tray icon of its own;
   Krake's menu sends *show*, *paste-last*, *copy-last*, *history* and *room* through a local socket.
-- **An assistant key.** Up to three keys (*Settings → General → Assistant (Krake)*; MIC KEY by
-  default, and others for keyboards without one) talk to the assistant in Krake's conversation
-  window instead of typing. See [The assistant key](#the-assistant-key).
+- **An assistant key.** Up to three keys (*Settings → General → Assistant (Krake)*, none by
+  default) talk to the assistant in Krake's conversation window instead of typing. See
+  [The assistant key](#the-assistant-key).
 
 ## How it works
 
@@ -102,31 +102,28 @@ The timing of each dictation is in the log: `transcribed … (N pieces during th
 
 An assistant key works like a held hotkey, but its text goes to the assistant in
 [Krake](https://github.com/Datenkrake)'s conversation window, never into the program you are in.
+There is none by default; pick up to three in *Settings → General → Assistant (Krake)*, for
+keyboards with different keys.
 
-- **Hold** it and speak. Recording starts at once, with the same duck delay, fades and *Sound*
-  settings as a hotkey; a shortcut with it, another key or Esc throws the take away. Once it has
-  been held longer than a tap, Krake opens its window (if it is closed) and shows that it listens.
-  When you let go, the text goes into the assistant's message field, for you to check and send
-  with Enter. With *Send right away* (`assistant_send`) it is sent at once.
-- **Tap** it (shorter than `assistant_tap_ms`, 400 ms; *A tap is shorter than*): the window opens,
-  or closes if it is open. Nothing is recorded. 0 = no tap: the window opens as the key goes down.
+- **Hold** it and speak. As the key goes down, Krake opens its window (if it is closed) and shows
+  that it listens, and recording starts, with the same duck delay, fades and *Sound* settings as
+  a hotkey. A shortcut with it, another key or Esc throws the take away, and so does a hold
+  shorter than the minimum under *Settings → Advanced*.
+- **Let go**: the text goes into the assistant's message field, for you to check and send with
+  Enter. With *Send right away* (`assistant_send`) it is sent at once.
 - An assistant key always holds, even where hotkeys toggle. A key that dictates or learns stays
   with that and is left out here (also one that shares a key with it: ALT R next to ALT).
 - Without Krake there is a notice and the take is thrown away. Text that Krake cannot take is put
   on the clipboard, with a notice.
 
-In `config.json`: `"assistant_keys": ["mic_key", …]` (up to three), `"assistant_send": false`,
-`"assistant_tap_ms": 400`; the last two apply at the next press after a hand edit.
-
-The MIC KEY is the microphone key of Keychron keyboards (K8 Pro), which the keyboard sends as
-Super+C; MOUSE FORWARD / MOUSE BACK (a mouse's thumb buttons) or COPILOT are choices for keyboards
-without one.
+In `config.json`: `"assistant_keys": ["mic_key"]` (up to three) and `"assistant_send": false`
+(applies at the next press after a hand edit). MIC KEY is the microphone key of Keychron
+keyboards (K8 Pro), which the keyboard sends as Super+C.
 
 Krake's side, on D-Bus (`de.datenkrake.Krake` at `/de/datenkrake/Krake`): `SetListening(b)`
-while the key is held past a tap, `ToggleConversation()` for a tap, and
-`InsertText(s text, b send)` for the text. A Krake without `InsertText` gets sent text through
-the Agent's socket (`$XDG_RUNTIME_DIR/krake-agent.sock`, session `assistant`) and the text to
-check on the clipboard.
+while the key is down, and `InsertText(s text, b send)` for the text. A Krake without
+`InsertText` gets sent text through the Agent's socket (`$XDG_RUNTIME_DIR/krake-agent.sock`,
+session `assistant`) and the text to check on the clipboard.
 
 ## Run from source
 

@@ -4,11 +4,10 @@ instead of typing into the focused program.
 Krake (github.com/Datenkrake, apps/krake) offers on the session bus
 
   de.datenkrake.Krake  /de/datenkrake/Krake
-    ToggleConversation() -> b   open the conversation window, or close it if open
     SetListening(b on)          the assistant key is held: show that it listens
                                 (opens the window if it is closed)
     InsertText(s text, b send)  the dictated text into the assistant's message
-                                field, sent at once if send (not in Krake yet)
+                                field, sent at once if send
 
 and its Agent takes {"op": "send", "session": "assistant", "text": ...} on
 its socket. Krake calls go one after another on a thread of their own
@@ -123,10 +122,6 @@ class Krake:
     # --- the calls (on the Krake thread) ---------------------------------------
     def listening(self, on):
         self._call("SetListening", bool(on))
-
-    def toggle(self) -> bool:
-        """Open or close the conversation window; whether it is open now."""
-        return "true" in self._call("ToggleConversation")
 
     def deliver(self, text, send) -> str:
         """The dictated text to the assistant: "sent" (sent at once), "field"

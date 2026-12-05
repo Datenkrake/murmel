@@ -38,10 +38,10 @@ def _run(returncode, stdout="", stderr=""):
 
 
 def test_a_call_names_krakes_method_and_says_why_it_failed():
-    run, seen = _run(0, "(true,)\n")
-    assert assistant.call("ToggleConversation", run=run) == "(true,)"
+    run, seen = _run(0, "()\n")
+    assert assistant.call("SetListening", True, run=run) == "()"
     assert seen[0][:3] == ["gdbus", "call", "--session"]
-    assert "de.datenkrake.Krake.ToggleConversation" in seen[0]
+    assert "de.datenkrake.Krake.SetListening" in seen[0] and seen[0][-1] == "true"
     run, seen = _run(0)
     assistant.call("InsertText", "Hallo", False, run=run)
     assert seen[0][-2:] == ["'Hallo'", "false"]
@@ -106,48 +106,46 @@ def test_calls_go_in_order_and_failures_come_back():
 
     def call(method, *args):
         order.append((method, *args))
-        if method == "ToggleConversation":
+        if method == "InsertText":
             raise assistant.NotRunning("gone")
         return "()"
     k = assistant.Krake(call=call)
     k.post(lambda k: k.listening(True))
     k.post(lambda k: k.listening(False))
-    k.post(lambda k: k.toggle(), lambda r, e: results.append(e))
+    k.post(lambda k: k.deliver("Hallo", False), lambda r, e: results.append(e))
     end = time.monotonic() + 2
     while not results and time.monotonic() < end:
         time.sleep(0.01)
-    assert order == [("SetListening", True), ("SetListening", False), ("ToggleConversation",)]
+    assert order == [("SetListening", True), ("SetListening", False), ("InsertText", "Hallo", False)]
     assert isinstance(results[0], assistant.NotRunning)
 
 
 # --- which keys --------------------------------------------------------------------------
 
-def test_the_mic_key_is_the_assistant_key_unless_it_dictates():
-    assert core.DEFAULT_CONFIG["assistant_keys"] == ["mic_key"]
+def test_no_assistant_key_unless_chosen_and_none_that_dictates():
+    assert core.DEFAULT_CONFIG["assistant_keys"] == []           # the installer sets the user's own
     assert core.DEFAULT_CONFIG["assistant_send"] is False
     cfg = dict(core.DEFAULT_CONFIG, key="alt", extra_keys=["mic_key"],
                assistant_keys=["mic_key", "copilot", "copilot", "nonsense", "mouse_task", "mouse_back"])
     assert core.assistant_keys(cfg) == ["copilot", "mouse_task", "mouse_back"]
     cfg["learn_keys"] = ["mouse_side"]                   # shares the thumb button with mouse_back
     assert core.assistant_keys(cfg) == ["copilot", "mouse_task"]
-    assert core.assistant_tap(dict(cfg, assistant_tap_ms=250)) == 0.25
-    assert core.assistant_tap(dict(cfg, assistant_tap_ms="x")) == 0.4
 
 
 def test_settings_offer_three_assistant_keys_and_send_right_away(app):
-    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, key="alt"))
+    assert gui.SettingsDialog(dict(core.DEFAULT_CONFIG)).values()["assistant_keys"] == []
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, key="alt", assistant_keys=["mic_key"]))
     boxes = dlg.assistant_key_boxes
     assert len(boxes) == core.MAX_ASSISTANT_KEYS
     v = dlg.values()
-    assert v["assistant_keys"] == ["mic_key"] and v["assistant_send"] is False and v["assistant_tap_ms"] == 400
+    assert v["assistant_keys"] == ["mic_key"] and v["assistant_send"] is False
     assert [not r.isHidden() for r in dlg.assistant_key_rows] == [True, True, False]
     boxes[1].setCurrentIndex(boxes[1].findData("copilot"))
     boxes[2].setCurrentIndex(boxes[2].findData("alt"))          # the dictation key: left out
     dlg.assistant_send_box.setChecked(True)
-    dlg.assistant_tap_box.setValue(300)
     v = dlg.values()
     assert v["assistant_keys"] == ["mic_key", "copilot"]
-    assert v["assistant_send"] is True and v["assistant_tap_ms"] == 300
+    assert v["assistant_send"] is True
 
 
 # --- the key in the main window ----------------------------------------------------------
@@ -163,15 +161,15 @@ class FakeBus:
         self.calls.append((method, *args))
         if method in self.fail:
             raise self.fail[method](method)
-        return "(true,)" if method == "ToggleConversation" else "()"
+        return "()"
 
 
 @pytest.fixture
 def held(window, monkeypatch):
-    """The window with its assistant key (MIC KEY) pressed by name, a 0.1 s tap."""
+    """The window with its assistant key (MIC KEY) pressed by name."""
     notes = []
     monkeypatch.setattr(core, "notify", lambda msg, urgency="normal", timeout_ms=0: notes.append(msg))
-    window.cfg.update(assistant_tap_ms=100, assistant_send=False)
+    window.cfg.update(assistant_keys=["mic_key"], assistant_send=False)
     window._hotkey_name = lambda: "mic_key"
     bus = FakeBus()
     window.sent = []
@@ -183,8 +181,7 @@ def held(window, monkeypatch):
 def test_holding_it_shows_krake_listening_and_the_text_goes_to_the_message_field(held, app):
     held.on_press()
     assert held.recording_active and held.recorder.recording      # records at once
-    assert held.bus.calls == []                                     # Krake waits for the tap time
-    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=2)
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=2)   # the window opens
     held.on_release()
     assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
     assert held.bus.calls == [("SetListening", True), ("SetListening", False), ("InsertText", TEXT, False)]
@@ -210,21 +207,15 @@ def test_send_right_away(held, app):
     assert wait_for(lambda: ("InsertText", TEXT, True) in held.bus.calls, app)
 
 
-def test_a_tap_opens_or_closes_the_window_and_records_nothing(held, app):
+def test_a_short_press_is_discarded_like_a_short_dictation(held, app):
+    held.cfg["threshold"] = 0.5
     held.on_press()
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app)   # open at once
     held.on_release()
     assert not held.recording_active and not held.recorder.recording
-    assert wait_for(lambda: held.bus.calls == [("ToggleConversation",)], app)
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True), ("SetListening", False)], app)
     settle(app, 0.2)
-    assert held.transcribed == [] and held.bus.calls == [("ToggleConversation",)]
-
-
-def test_no_tap_time_opens_the_window_at_once(held, app):
-    held.cfg["assistant_tap_ms"] = 0
-    held.on_press()
-    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app)
-    held.on_release()
-    assert wait_for(lambda: held.transcribed, app)
+    assert held.transcribed == [] and held.typed == [] and len(held.bus.calls) == 2
 
 
 def test_a_shortcut_throws_the_take_away_and_krake_stops_listening(held, app):
@@ -237,18 +228,7 @@ def test_a_shortcut_throws_the_take_away_and_krake_stops_listening(held, app):
     held.on_release()
     assert wait_for(lambda: held.bus.calls == [("SetListening", True), ("SetListening", False)], app)
     settle(app, 0.2)
-    assert held.transcribed == [] and ("ToggleConversation",) not in held.bus.calls
-
-
-def test_a_shortcut_within_the_tap_time_never_shows_krake(held, app):
-    held.on_press()
-    held._last_other = "c"
-    held.bridge.other_press.emit()
-    app.processEvents()
-    settle(app, 0.2)
-    held.on_release()
-    settle(app, 0.1)
-    assert held.bus.calls == [] and held.transcribed == []
+    assert held.transcribed == [] and len(held.bus.calls) == 2
 
 
 def test_esc_stops_it_too(held, app):

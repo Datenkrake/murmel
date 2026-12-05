@@ -490,9 +490,9 @@ DE = {
     "Assistant (Krake)": "Assistent (Krake)",
     "Assistant key:": "Assistent-Taste:",
     "Hold an assistant key and speak: the text goes into the message field of Krake's "
-    "conversation window instead of the program you are in. A short tap opens or closes the window.":
+    "conversation window instead of the program you are in.":
         "Assistent-Taste halten und sprechen: Der Text kommt in das Nachrichtenfeld von Krakes "
-        "Gesprächsfenster statt in das Programm, in dem du bist. Kurz tippen öffnet oder schließt das Fenster.",
+        "Gesprächsfenster statt in das Programm, in dem du bist.",
     "For example the microphone key of a Keychron keyboard (MIC KEY),\n"
     "and another key for keyboards without one. A key that already\n"
     "dictates or learns stays with that.":
@@ -504,11 +504,6 @@ DE = {
     "and send it with Enter. On: it goes to the assistant at once.":
         "Aus: Der Text wartet im Nachrichtenfeld, damit du ihn prüfen\n"
         "und mit Enter senden kannst. An: Er geht sofort an den Assistenten.",
-    "A tap is shorter than:": "Tippen ist kürzer als:",
-    "Let go sooner, and the key only opens or closes the window.\n"
-    "Hold it longer, and it records. 0 = no tap: the window opens at once.":
-        "Früher losgelassen, öffnet oder schließt die Taste nur das Fenster.\n"
-        "Länger gehalten, nimmt sie auf. 0 = kein Tippen: Das Fenster öffnet sofort.",
     "Krake is not running: the assistant key needs it.":
         "Krake läuft nicht: Die Assistent-Taste braucht es.",
     "This Krake does not know the assistant key yet: update Krake.":
