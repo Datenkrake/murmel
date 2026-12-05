@@ -408,7 +408,7 @@ DE = {
     "Back": "Zurück",
     "Next": "Weiter",
     "Finish": "Fertig",
-    "Step {n} of {total} · {title}": "Schritt {n} von {total} · {title}",
+    "Step {n} of {total}": "Schritt {n} von {total}",
 
 
 }

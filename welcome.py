@@ -10,9 +10,9 @@ The window does not save anything itself: on_save(values) puts settings into the
 """
 import threading
 
-from PyQt6.QtCore import QObject, pyqtSignal
-from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QProgressBar,
-                             QPushButton, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
+from PyQt6.QtCore import QObject, Qt, pyqtSignal
+from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
+                             QProgressBar, QPushButton, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
 import core
 import theme
@@ -42,6 +42,37 @@ class _Signals(QObject):
     done = pyqtSignal(bool, str)
 
 
+class _Option(QFrame):
+    """A choice as a card: its radio button with a note under it. A click
+    anywhere on the card chooses it; the chosen card has the accent's edge."""
+
+    def __init__(self, radio: QRadioButton, note: str = ""):
+        super().__init__()
+        self.setObjectName("option")
+        self.radio = radio
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        v = QVBoxLayout(self)
+        sp = theme.SPACE
+        v.setContentsMargins(sp["l"], sp["m"] + 2, sp["l"], sp["m"] + 2)
+        v.setSpacing(sp["xs"])
+        v.addWidget(radio)
+        if note:
+            lbl = theme.label(note, "cardNote", wrap=True)
+            lbl.setContentsMargins(26, 0, 0, 0)
+            v.addWidget(lbl)
+        radio.toggled.connect(self._chosen)
+        self._chosen(radio.isChecked())
+
+    def _chosen(self, on):
+        self.setProperty("chosen", bool(on))
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def mousePressEvent(self, event):
+        self.radio.setChecked(True)
+        super().mousePressEvent(event)
+
+
 class WelcomeDialog(QDialog):
     """result: Accepted when the steps are done; self.choice says which way.
     With USE_ADVANCED it closes at once and the caller opens the full set-up."""
@@ -57,13 +88,29 @@ class WelcomeDialog(QDialog):
         self._sig.fraction.connect(self._on_fraction)
         self._sig.done.connect(self._on_downloaded)
         self.setWindowTitle(tr("Welcome to Murmel"))
-        self.setMinimumWidth(560)
+        self.setMinimumSize(580, 430)
 
+        sp = theme.SPACE
         v = QVBoxLayout(self)
-        v.setContentsMargins(22, 18, 22, 14)
+        v.setContentsMargins(sp["xxl"], sp["xl"] + 4, sp["xxl"], sp["xl"])
+        v.setSpacing(sp["s"])
+        # Where we are: "Step 1 of 3" and three short bars, the done ones in the accent.
+        top = QHBoxLayout()
+        self.step = theme.label("", "overline")
+        top.addWidget(self.step)
+        top.addStretch()
+        self.step_bars = []
+        for _ in range(3):
+            bar = QFrame()
+            bar.setFixedSize(26, 4)
+            top.addWidget(bar)
+            self.step_bars.append(bar)
+        v.addLayout(top)
         self.title = QLabel()
-        self.title.setStyleSheet(theme.heading_css(theme.TYPE["title"]))
+        self.title.setWordWrap(True)
+        self.title.setStyleSheet(theme.heading_css(theme.TYPE["display"]))
         v.addWidget(self.title)
+        v.addSpacing(sp["s"])
         self.pages = QStackedWidget()
         v.addWidget(self.pages, 1)
         self.pages.addWidget(self._page_way())
@@ -71,7 +118,9 @@ class WelcomeDialog(QDialog):
         self.pages.addWidget(self._page_try())
 
         row = QHBoxLayout()
+        row.setSpacing(sp["s"])
         self.later_btn = QPushButton(tr("Later"))
+        self.later_btn.setObjectName("ghost")
         self.later_btn.clicked.connect(self.reject)
         self.back_btn = QPushButton(tr("Back"))
         self.back_btn.clicked.connect(lambda: self._go(self.pages.currentIndex() - 1))
@@ -99,45 +148,53 @@ class WelcomeDialog(QDialog):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 8, 0, 8)
+        v.setSpacing(theme.SPACE["m"])
         self.way = QButtonGroup(self)
         self.r_local = QRadioButton(tr("Everything on this PC (offline, free)"))
-        local_note = self._note(tr("Downloads the speech recognition once (~640 MB). Nothing leaves this PC."))
-        local_note.setContentsMargins(26, 0, 0, 6)
         self.r_advanced = QRadioButton(tr("Set it up myself (cloud service)"))
-        advanced_note = self._note(tr("All settings, step by step."))
-        advanced_note.setContentsMargins(26, 0, 0, 0)
         for i, r in enumerate((self.r_local, self.r_advanced)):
             self.way.addButton(r, i)
-        for w in (self.r_local, local_note, self.r_advanced, advanced_note):
-            v.addWidget(w)
-        v.addStretch(1)
         self.r_local.setChecked(True)
+        v.addWidget(_Option(self.r_local, tr("Downloads the speech recognition once (~640 MB). "
+                                             "Nothing leaves this PC.")))
+        v.addWidget(_Option(self.r_advanced, tr("All settings, step by step.")))
+        v.addStretch(1)
         return page
 
     def _page_key(self) -> QWidget:
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 8, 0, 8)
-        v.addWidget(self._note(tr("This key starts a dictation, in any program."), muted=False))
+        v.setSpacing(theme.SPACE["m"])
+        v.addWidget(self._note(tr("This key starts a dictation, in any program.")))
         self.key_box = QComboBox()                   # the same keys as in Settings
         for k in core.KEY_MAP:
             if not core.IS_LINUX and k in core.EVDEV_ONLY_KEYS:
                 continue
             self.key_box.addItem(key_name(k), k)
         self.key_box.setCurrentIndex(max(self.key_box.findData(self.cfg.get("key") or core.DEFAULT_CONFIG["key"]), 0))
+        # The chosen key drawn as a key, the choice beside it.
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Hotkey:")))
-        row.addWidget(self.key_box)
+        row.setSpacing(theme.SPACE["l"])
+        self.key_cap = theme.KeyCap(key_name(self.key_box.currentData()), size=theme.TYPE["title"])
+        self.key_box.currentIndexChanged.connect(lambda _: self.key_cap.setText(key_name(self.key_box.currentData())))
+        row.addWidget(self.key_cap)
+        pick = QVBoxLayout()
+        pick.setSpacing(theme.SPACE["xs"])
+        pick.addWidget(theme.label(tr("Hotkey:").rstrip(": "), "formLabel"))
+        pick.addWidget(self.key_box)
+        row.addLayout(pick)
         row.addStretch(1)
         v.addLayout(row)
+        v.addSpacing(theme.SPACE["xs"])
         self.mode = QButtonGroup(self)
         self.r_hold = QRadioButton(tr("Hold the key while speaking, let go: the text appears"))
         self.r_tap = QRadioButton(tr("Tap to start, tap again to stop"))
         self.mode.addButton(self.r_hold)
         self.mode.addButton(self.r_tap)
         (self.r_tap if self.cfg.get("mode") == "toggle" else self.r_hold).setChecked(True)
-        v.addWidget(self.r_hold)
-        v.addWidget(self.r_tap)
+        v.addWidget(_Option(self.r_hold))
+        v.addWidget(_Option(self.r_tap))
         v.addStretch(1)
         return page
 
@@ -147,9 +204,12 @@ class WelcomeDialog(QDialog):
         v.setContentsMargins(0, 8, 0, 8)
         self.try_hint = self._note("", muted=False)
         v.addWidget(self.try_hint)
+        v.setSpacing(theme.SPACE["m"])
         self.try_field = QPlainTextEdit()
+        self.try_field.setObjectName("cardText")
+        self.try_field.document().setDocumentMargin(theme.SPACE["m"])
         self.try_field.setPlaceholderText(tr("Your words appear here."))
-        self.try_field.setFixedHeight(90)
+        self.try_field.setFixedHeight(110)
         v.addWidget(self.try_field)
         self.load_status = self._note("")
         self.load_bar = QProgressBar()
@@ -169,8 +229,10 @@ class WelcomeDialog(QDialog):
     def _go(self, index: int):
         index = max(0, min(index, self.pages.count() - 1))
         self.pages.setCurrentIndex(index)
-        self.title.setText(tr("Step {n} of {total} · {title}", n=index + 1, total=self.pages.count(),
-                              title=tr(self._TITLES[index])))
+        self.step.setText(tr("Step {n} of {total}", n=index + 1, total=self.pages.count()).upper())
+        self.title.setText(tr(self._TITLES[index]))
+        for i, bar in enumerate(self.step_bars):
+            bar.setStyleSheet(f"background: {theme.SIGNAL if i <= index else theme.LINE_STRONG}; border-radius: 2px;")
         self.back_btn.setEnabled(index > 0)
         self.next_btn.setText(tr("Finish") if index == self.pages.count() - 1 else tr("Next"))
         if index == 2:
