@@ -407,6 +407,36 @@ def test_starting_again_shows_the_running_window(window, app, monkeypatch):
     server.close()
 
 
+def test_a_socket_command_runs_after_the_socket_is_done_with(window, app, monkeypatch):
+    """Krake's Settings item writes "settings\\n" and closes. The Settings
+    dialog runs an event loop of its own; run inside the socket's readyRead,
+    that loop deleted the socket under Qt's feet and Murmel crashed
+    (SIGSEGV in QIODevice::channelReadyRead) once the dialog closed."""
+    import socket
+    import sys
+    monkeypatch.setattr(gui, "SHOW_SERVER", f"brepper-test-{time.monotonic_ns()}")
+    calls = []
+
+    def remote_command(command):
+        inside, frame = [], sys._getframe()
+        while frame:
+            if (frame.f_code.co_qualname.startswith("listen_for_show.")
+                    and frame.f_code.co_name != "<lambda>"):    # not the deferred call itself
+                inside.append(frame.f_code.co_name)
+            frame = frame.f_back
+        calls.append((command, inside))
+
+    monkeypatch.setattr(window, "remote_command", remote_command)
+    server = gui.listen_for_show(window)
+    path = server.fullServerName()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:   # as Krake sends it
+        sock.connect(path)
+        sock.sendall(b"settings\n")
+    assert wait_for(lambda: calls, app)
+    assert calls == [("settings", [])]
+    server.close()
+
+
 def test_tray_start_and_minimize_keep_the_window_off_the_taskbar(window, app, monkeypatch):
     monkeypatch.setattr(window, "tray", types.SimpleNamespace(isVisible=lambda: True))
     assert gui.starts_in_tray(["gui.py", "--tray"], window)

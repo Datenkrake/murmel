@@ -2722,7 +2722,11 @@ def listen_for_show(win):
                 return
             state["done"] = True
             command = state["buf"].decode("utf-8", "ignore").strip() or "show"
-            win.remote_command(command)
+            # Not from inside the socket's signal: "settings" and "history"
+            # run a dialog's event loop, in which the closed connection is
+            # deleted (deleteLater) while Qt is still emitting its readyRead;
+            # back from the dialog, Qt touched the freed socket (SIGSEGV).
+            QTimer.singleShot(0, lambda: win.remote_command(command))
 
         def on_ready():
             state["buf"] += bytes(conn.readAll())
