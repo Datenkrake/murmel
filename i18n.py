@@ -66,24 +66,24 @@ DE = {
         "Anzahl der CPU-Threads für sherpa-onnx. 4 ist der beste Kompromiss aus\n"
         "Latenz und Auslastung; mehr bringt wenig. Eine Änderung baut den Erkenner neu auf.",
     "CPU threads:": "CPU-Threads:",
-    "Measured from the press; release sends for transcription.\n"
+    "Recording starts immediately on press; release sends for transcription.\n"
     "If you release before this duration, the recording is discarded. 0 =\n"
     "always send. Recommended ~2.0s when bound to Ctrl/Alt/Shift so brief\n"
     "taps and shortcuts don't transcribe.":
-        "Gemessen ab dem Drücken; Loslassen schickt die Aufnahme zur Erkennung.\n"
+        "Die Aufnahme startet beim Drücken; Loslassen schickt sie zur Erkennung.\n"
         "Lässt du vor dieser Dauer los, wird die Aufnahme verworfen. 0 = immer\n"
         "senden. Empfohlen ~2,0 s bei Strg/Alt/Umschalt als Hotkey, damit kurze\n"
         "Tastendrücke und Tastenkombinationen nichts auslösen.",
     "Min hold to send:": "Mindestens halten:",
-    "A held hotkey counts only after it has been down this long on its own.\n"
-    "A shortcut with it (Alt+Tab) or a shorter tap does nothing: no recording,\n"
-    "other sound stays as it is. The take still begins just before the press.\n"
-    "0 = at once. Keys that toggle always start at once.":
-        "Eine gehaltene Taste zählt erst, wenn sie so lange allein gedrückt ist.\n"
-        "Eine Tastenkombination damit (Alt+Tab) oder ein kürzerer Druck bewirkt nichts:\n"
-        "keine Aufnahme, anderer Ton bleibt, wie er ist. Die Aufnahme beginnt trotzdem\n"
-        "kurz vor dem Drücken. 0 = sofort. Tasten auf „Umschalten“ starten immer sofort.",
-    "Wait before a hold counts:": "Warten, bis Halten zählt:",
+    "A held hotkey records at once, but lowers other sound only after it has\n"
+    "been down this long on its own. A shortcut with it (Alt+Tab) leaves the\n"
+    "sound as it is and is thrown away. 0 = at once. Keys that toggle always\n"
+    "lower the sound at once.":
+        "Eine gehaltene Taste nimmt sofort auf, senkt anderen Ton aber erst, wenn sie\n"
+        "so lange allein gedrückt ist. Eine Tastenkombination damit (Alt+Tab) lässt\n"
+        "den Ton, wie er ist, und wird verworfen. 0 = sofort. Tasten auf „Umschalten“\n"
+        "senken den Ton immer sofort.",
+    "Wait before ducking:": "Warten vor dem Leiserstellen:",
     "Test API key": "API-Key testen",
     "Written text": "Schrifttext",
     "{label} API key:": "{label} API-Key:",

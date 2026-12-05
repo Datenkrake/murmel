@@ -50,9 +50,9 @@ def app():
 @pytest.fixture
 def window(app, monkeypatch, tmp_path):
     monkeypatch.setattr(history, "HISTORY_PATH", tmp_path / "history.jsonl")
-    # hold_delay_ms 0: a held key starts at once, unless a test sets a delay.
+    # duck_delay_ms 0: a held key ducks at once, unless a test sets a delay.
     cfg = dict(core.DEFAULT_CONFIG, mode="toggle", threshold=0.0, provider="groq", api_key="gsk_x",
-               hold_delay_ms=0)
+               duck_delay_ms=0)
     monkeypatch.setattr(core, "load_config", lambda: dict(cfg))
     monkeypatch.setattr(core, "save_config", lambda c: None)
     monkeypatch.setattr(gui, "_make_listener", lambda *a, **kw: FakeListener())
@@ -624,10 +624,10 @@ def test_how_the_text_is_inserted_is_in_settings_too(app):
     assert v["output_method"] == "paste" and v["trailing_space"] is True
 
 
-# --- the hold delay: a held hotkey counts only after hold_delay_ms alone ---------
+# --- the duck delay: a held hotkey records at once, ducks after duck_delay_ms alone --
 
 def held_alt(window, ms=100):
-    window.cfg.update(key="alt", mode="ptt", key_modes={}, hold_delay_ms=ms)
+    window.cfg.update(key="alt", mode="ptt", key_modes={}, duck_delay_ms=ms)
     window.start_listener()
     window._hotkey_name = lambda: "alt"         # the tests' dummy keys all look alike
 
@@ -639,60 +639,82 @@ def settle(app, seconds):
         time.sleep(0.01)
 
 
-def test_a_lone_held_hotkey_starts_and_ducks_only_after_the_delay(window, app):
+def test_a_held_hotkey_records_at_once_and_ducks_only_after_the_delay(window, app):
     held_alt(window, 100)
     window.on_press()
-    assert not window.recorder.recording and window.ducks == []      # nothing yet
-    assert window.status_label.text() != "Recording..."
-    assert wait_for(lambda: window.recording_active, app, timeout=2)
-    assert window.recorder.recording and window.ducks == ["lower"]
-    assert window.recorder.preroll == pytest.approx(core.PREROLL_SECONDS + 0.1)
+    assert window.recording_active and window.recorder.recording     # no word lost
+    assert window.status_label.text() == "Recording..."
+    assert window.ducks == []                                        # the sound waits
+    assert wait_for(lambda: window.ducks == ["lower"], app, timeout=2)
     window.on_release()
     assert wait_for(lambda: window.typed == ["Hallo Welt, das ist ein Test. "], app)
+    assert window.ducks == ["lower", "restore"]
 
 
-def test_a_shortcut_within_the_delay_is_no_murmel_press(window, app):
+def test_a_shortcut_within_the_delay_never_ducks_and_is_thrown_away(window, app):
     held_alt(window, 100)
-    window.on_press()                                   # Alt down ...
+    window.on_press()                                   # Alt down: recording ...
     window._last_other = "tab"
-    window.bridge.other_press.emit()                    # ... Tab
+    window.bridge.other_press.emit()                    # ... Tab: a shortcut
     app.processEvents()
-    settle(app, 0.25)                                   # well past the delay, Alt still down
     assert not window.recording_active and not window.recorder.recording
-    assert window.ducks == []
+    settle(app, 0.25)                                   # well past the delay, Alt still down
+    assert "lower" not in window.ducks
     window.on_release()
     settle(app, 0.05)
-    assert window.status_label.text() not in ("Recording...", "Cancelled (combo)")
     assert window.transcribed == [] and window.typed == []
 
 
-def test_shift_within_the_delay_is_a_shortcut_too_but_cancels_no_take(window, app):
+def test_shift_within_the_delay_is_a_shortcut_too_but_not_after_it(window, app):
     held_alt(window, 100)
     window.on_press()
     window.bridge.tolerated_press.emit()                # Alt+Shift: switch the layout
+    app.processEvents()
+    assert not window.recording_active
     settle(app, 0.25)
-    assert not window.recording_active and window.ducks == []
+    assert "lower" not in window.ducks
     window.on_release()
-    window.on_press()                                   # held alone: starts ...
-    assert wait_for(lambda: window.recording_active, app, timeout=2)
+    assert window.transcribed == []
+    window.on_press()                                   # held alone: ducks ...
+    assert wait_for(lambda: "lower" in window.ducks, app, timeout=2)
     window.bridge.tolerated_press.emit()                # ... and Shift then changes nothing
     app.processEvents()
     assert window.recording_active
 
 
-def test_a_tap_shorter_than_the_delay_does_nothing(window, app):
+def test_let_go_before_the_delay_never_ducks_and_the_min_hold_decides(window, app):
     held_alt(window, 100)
+    window.cfg["threshold"] = 0.5                       # a short tap is discarded, as ever
     window.on_press()
     window.on_release()
     settle(app, 0.25)
-    assert not window.recording_active and not window.recorder.recording
-    assert window.ducks == [] and window.transcribed == []
+    assert not window.recording_active and "lower" not in window.ducks
+    assert window.transcribed == [] and window.typed == []
     window.on_press()                                   # the next hold works as usual
-    assert wait_for(lambda: window.recording_active, app, timeout=2)
+    assert wait_for(lambda: window.ducks[-1:] == ["lower"], app, timeout=2)
 
 
-def test_a_toggling_key_starts_at_once_whatever_the_delay(window, app):
-    window.cfg.update(key="alt", mode="toggle", hold_delay_ms=500)
+def test_a_new_press_is_not_ducked_by_the_timer_of_the_one_before(window, app):
+    held_alt(window, 150)
+    window.cfg["threshold"] = 0.5
+    window.on_press()
+    window.on_release()                                 # a tap, discarded
+    settle(app, 0.1)
+    window.cfg["duck_delay_ms"] = 400
+    window.on_press()                                   # the first timer runs out in this hold
+    settle(app, 0.15)
+    assert "lower" not in window.ducks
+    assert wait_for(lambda: "lower" in window.ducks, app, timeout=2)
+
+
+def test_no_delay_ducks_at_once(window, app):
+    held_alt(window, 0)
+    window.on_press()
+    assert window.recording_active and window.ducks == ["lower"]
+
+
+def test_a_toggling_key_ducks_at_once_whatever_the_delay(window, app):
+    window.cfg.update(key="alt", mode="toggle", duck_delay_ms=500)
     window.start_listener()
     window.on_press()
     assert window.recording_active and window.ducks == ["lower"]
@@ -701,18 +723,19 @@ def test_a_toggling_key_starts_at_once_whatever_the_delay(window, app):
 def test_a_hand_edit_of_the_delay_applies_at_the_next_press(window, app, monkeypatch, tmp_path):
     path = tmp_path / "config.json"
     monkeypatch.setattr(core, "CONFIG_PATH", path)
-    held_alt(window, 100)
-    path.write_text(json.dumps({"hold_delay_ms": 0, "key": "f9"}))
+    held_alt(window, 500)
+    path.write_text(json.dumps({"duck_delay_ms": 0, "key": "f9"}))
     window.on_press()
-    assert window.recording_active                      # no wait any more
-    assert window.cfg["hold_delay_ms"] == 0 and window.cfg["key"] == "alt"   # only this setting
+    assert window.ducks == ["lower"]                    # no wait any more
+    assert window.cfg["duck_delay_ms"] == 0 and window.cfg["key"] == "alt"   # only this setting
 
 
-def test_settings_save_the_hold_delay(app):
-    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, hold_delay_ms=250))
-    assert dlg.values()["hold_delay_ms"] == 250
-    dlg.hold_delay_box.setValue(175)
-    assert dlg.values()["hold_delay_ms"] == 175
+def test_settings_save_the_duck_delay(app):
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, duck_delay_ms=250))
+    assert dlg.values()["duck_delay_ms"] == 250
+    dlg.duck_delay_box.setValue(175)
+    assert dlg.values()["duck_delay_ms"] == 175
+    assert "hold_delay_ms" not in dlg.values()
 
 
 def test_a_hand_edit_survives_murmel_saving_for_something_else(window, monkeypatch, tmp_path):
@@ -720,6 +743,6 @@ def test_a_hand_edit_survives_murmel_saving_for_something_else(window, monkeypat
     monkeypatch.setattr(core, "CONFIG_PATH", path)
     saved = []
     monkeypatch.setattr(core, "save_config", lambda c: saved.append(dict(c)))
-    path.write_text(json.dumps({"hold_delay_ms": 350}))
+    path.write_text(json.dumps({"duck_delay_ms": 350}))
     window.on_trailing_space_changed(not window.cfg.get("trailing_space", True))
-    assert saved[-1]["hold_delay_ms"] == 350
+    assert saved[-1]["duck_delay_ms"] == 350

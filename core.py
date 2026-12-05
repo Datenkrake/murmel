@@ -178,10 +178,10 @@ DEFAULT_CONFIG = {
                                        # the Keychron mic key next to a key every keyboard has
     "model":                 PROVIDERS[FRESH_PROVIDER]["default_model"],
     "threshold":             2.0,   # seconds; a shorter hold is discarded
-    # A held (push-to-talk) hotkey counts only once it has been down this long
-    # alone: a shortcut with it (Alt+Tab) or a quick tap neither records nor
-    # ducks the sound. Edits to config.json apply at the next press.
-    "hold_delay_ms":         200,
+    # A held (push-to-talk) hotkey records at once but ducks the other sound
+    # only once it has been down this long alone: a shortcut with it (Alt+Tab)
+    # never ducks. 0 = duck at once. Edits to config.json apply at the next press.
+    "duck_delay_ms":         200,
     "output_method":         "paste",  # how the text reaches the window: paste | type (key presses)
     "trailing_space":        True,  # a space after each dictation, so the next one does not stick to it
     "pill":                  "bottom",  # the animated pill while dictating: bottom | top | off
@@ -317,27 +317,35 @@ def load_config():
             if "vocabulary" not in saved and saved.get("polish_vocabulary"):
                 saved["vocabulary"] = saved["polish_vocabulary"]
             saved.pop("polish_vocabulary", None)
+            _migrate(saved)
             cfg.update(saved)
         except Exception:
             pass
     return cfg
 
 
-HOLD_DELAY_MAX_MS = 1000
+DUCK_DELAY_MAX_MS = 1000
 # Settings a hand edit of config.json changes while Murmel runs (reread_settings).
-LIVE_SETTINGS = ("hold_delay_ms",)
+LIVE_SETTINGS = ("duck_delay_ms",)
 
 
-def hold_delay(cfg) -> float:
-    """Seconds a held hotkey must be down alone before it counts (hold_delay_ms),
-    0..HOLD_DELAY_MAX_MS; a value that is no number gives the default."""
+def _migrate(saved):
+    """Settings renamed since: hold_delay_ms (which held back the whole take)
+    became duck_delay_ms (which holds back only the ducking)."""
+    if "hold_delay_ms" in saved:
+        saved.setdefault("duck_delay_ms", saved.pop("hold_delay_ms"))
+
+
+def duck_delay(cfg) -> float:
+    """Seconds a held hotkey must be down alone before the other sound is
+    ducked (duck_delay_ms), 0..DUCK_DELAY_MAX_MS; no number gives the default."""
     try:
-        ms = float(cfg.get("hold_delay_ms", DEFAULT_CONFIG["hold_delay_ms"]))
+        ms = float(cfg.get("duck_delay_ms", DEFAULT_CONFIG["duck_delay_ms"]))
     except (TypeError, ValueError):
-        ms = DEFAULT_CONFIG["hold_delay_ms"]
+        ms = DEFAULT_CONFIG["duck_delay_ms"]
     if ms != ms:   # NaN
-        ms = DEFAULT_CONFIG["hold_delay_ms"]
-    return min(max(ms, 0.0), HOLD_DELAY_MAX_MS) / 1000.0
+        ms = DEFAULT_CONFIG["duck_delay_ms"]
+    return min(max(ms, 0.0), DUCK_DELAY_MAX_MS) / 1000.0
 
 
 _config_seen = {}   # path -> mtime of config.json when reread_settings last looked
@@ -359,6 +367,9 @@ def reread_settings(cfg, names, path=None) -> bool:
         saved = json.loads(path.read_text())
     except (OSError, ValueError):
         return False
+    if not isinstance(saved, dict):
+        return False
+    _migrate(saved)
     changed = False
     for name in names:
         if name in saved and saved[name] != cfg.get(name):
@@ -673,9 +684,6 @@ class Recorder:
 
     def __init__(self):
         self.lock = threading.Lock()
-        # Seconds of audio kept from before start(). A take that starts a
-        # moment after the press (hold_delay_ms) asks for that much more.
-        self.preroll = PREROLL_SECONDS
         self._stream = None
         self._last_cb = 0.0
         self._ring = collections.deque()
@@ -701,7 +709,7 @@ class Recorder:
                 take.append(chunk)
             self._ring.append(chunk)
             self._ring_len += len(chunk)
-            preroll = int(self.preroll * SAMPLE_RATE)
+            preroll = int(PREROLL_SECONDS * SAMPLE_RATE)
             while self._ring_len - len(self._ring[0]) >= preroll:
                 self._ring_len -= len(self._ring.popleft())
 
