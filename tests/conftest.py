@@ -1,10 +1,13 @@
 """Test setup: the modules import pynput and sounddevice at load time, which
 want a display and PortAudio. Neither is needed for these tests."""
+import gc
 import os
 import sys
 import tempfile
 import types
 from pathlib import Path
+
+import pytest
 
 # core.py picks its config, state and data folders at import time. Point them
 # at an empty folder first, so no test reads the user's settings or writes
@@ -58,3 +61,13 @@ def qt_app():
         from PyQt6.QtWidgets import QApplication
         _APP = QApplication.instance() or QApplication([])
     return _APP
+
+
+@pytest.fixture(autouse=True)
+def _collect_garbage():
+    """Windows a test left behind go after it, at a safe moment. Left to
+    Python's collector they went whenever it ran: once in the middle of
+    app.setStyle() (test_theme), a segfault, depending only on how many
+    objects the tests before had made."""
+    yield
+    gc.collect()
