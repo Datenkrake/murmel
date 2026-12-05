@@ -31,6 +31,12 @@ def test_theme_sets_palette_font_and_style(app):
     assert theme.SIGNAL in app.styleSheet()
 
 
+def _near_ink(colour, tolerance=12):
+    ink = QColor(theme.INK)
+    return max(abs(colour.red() - ink.red()), abs(colour.green() - ink.green()),
+               abs(colour.blue() - ink.blue())) <= tolerance
+
+
 def test_windows_draw_in_the_theme(window, app):
     theme.apply(app)
     window.resize(520, 640)
@@ -40,14 +46,15 @@ def test_windows_draw_in_the_theme(window, app):
         window.set_status(state, msg)
         app.processEvents()
         _shot(window, f"main-{state}")
-    image = window.grab().toImage()
-    corner, ink = image.pixelColor(4, 4), QColor(theme.INK)   # the ground is ink (with its faint glow), not the system colour
-    assert max(abs(corner.red() - ink.red()), abs(corner.green() - ink.green()), abs(corner.blue() - ink.blue())) <= 12
+    # The ground is ink (with its faint glow), not the system colour. Looked
+    # at inside the rounded corner (radius 14): at (4, 4) is the window's edge.
+    assert _near_ink(window.grab().toImage().pixelColor(10, 10))
 
     dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG))
     dlg.show()
     app.processEvents()
     _shot(dlg, "settings")
+    assert _near_ink(dlg.grab().toImage().pixelColor(10, 10))     # not black, not the system colour
     dlg.close()
 
     hist = gui.HistoryWindow(window)
@@ -57,8 +64,9 @@ def test_windows_draw_in_the_theme(window, app):
     hist.close()
 
     icon = gui._app_icon_pixmap(256)
-    assert icon.toImage().pixelColor(128, 60) == QColor(theme.SIGNAL)   # the green disc
-    assert icon.toImage().pixelColor(128, 8) == QColor(theme.INK)        # on the ink square
+    # Murmel's own icon, not Brepper's green disc (LICENSE-ADDITIONAL-TERMS c):
+    assert icon.toImage().pixelColor(128, 60) == QColor("#f0f0f0")      # a light microphone
+    assert icon.toImage().pixelColor(128, 20) == QColor("#2b4c7e")      # on a deep blue square
     if SHOTS:
         icon.save(str(Path(SHOTS) / "icon.png"))
 
