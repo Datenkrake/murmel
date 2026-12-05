@@ -25,6 +25,7 @@ import assistant
 import capslock
 import core
 import duck
+import mute
 import echo
 import history
 import i18n
@@ -676,6 +677,17 @@ class SettingsDialog(QDialog):
                                     "Speakerphones and headsets do this themselves. While loud sound plays\n"
                                     "it can cut into your voice too: if words go missing, turn it off."))
         f.addRow("", self.echo_box)
+        self.mute_box = QComboBox()
+        self.mute_box.addItem(tr("While dictating and for the assistant"), "both")
+        self.mute_box.addItem(tr("Only while dictating"), "dictation")
+        self.mute_box.addItem(tr("Only for the assistant"), "assistant")
+        self.mute_box.addItem(tr("Never"), "off")
+        self.mute_box.setCurrentIndex(max(self.mute_box.findData(cfg.get("mute_mics", "both")), 0))
+        self.mute_box.setToolTip(tr("While Murmel records, other programs' microphones are muted, so the\n"
+                                    "people in a web meeting (Brave, Zoom, Teams, Discord ...) don't hear\n"
+                                    "you dictate or talk to the assistant. Each gets its sound back when\n"
+                                    "you let go; one you had muted yourself stays muted."))
+        f.addRow(tr("Mute other apps' microphones while recording:"), self.mute_box)
         self.here_note = self._note(tr("Music Assistant players on this computer:"))
         f.addRow(self.here_note)
 
@@ -1070,6 +1082,7 @@ class SettingsDialog(QDialog):
             "duck":                  self.duck_box.currentData(),
             "duck_to":               int(self.duck_to_box.value()),
             "echo_cancel":           self.echo_box.isChecked(),
+            "mute_mics":             self.mute_box.currentData(),
             "rooms":                 {pid: {"name": name, "mode": box.currentData(), "to": to.value()}
                                       for pid, (name, box, to) in self.room_mode_boxes.items()
                                       if not self._players[pid]["here"]},
@@ -1536,6 +1549,7 @@ class MainWindow(QMainWindow):
         self._target_keys = set()
         self._last_other = None
         self._duck_pending = None        # press_time of a held take not ducked yet (duck_delay_ms)
+        self._mute_take = None           # the take that muted other programs' microphones (mute.py)
 
         self.press_time = 0.0
 
@@ -1688,6 +1702,7 @@ class MainWindow(QMainWindow):
         self._make_pill()
         core.forget_leftovers()
         duck.recover()                  # sound that a take cut short left turned down
+        mute.recover()                  # and other programs' microphones it left muted
         core.prune_word_samples(self.cfg)
         self.set_status("ready", tr("Ready"))
         self.update_info()
@@ -1962,6 +1977,8 @@ class MainWindow(QMainWindow):
         self.combo = False
         self._duck_pending = None
         self.recording_active = False
+        mute.end(self._mute_take)        # a take cut off here gives the others' microphones back
+        self._mute_take = None
         self._assistant_quiet()
         self._assistant = None
         self.start_listener()
@@ -2286,10 +2303,16 @@ class MainWindow(QMainWindow):
         if not core.provider_key(self.cfg):
             self.set_status("error", tr("No API key — open Settings"))
             return False
+        # Other programs' microphones (a meeting) go quiet first, before the
+        # duck delay: no word of the take reaches them.
+        core.reread_settings(self.cfg, core.LIVE_SETTINGS)
+        kind = "assistant" if self._assistant is not None else "dictation"
+        self._mute_take = mute.begin() if mute.wanted(self.cfg, kind) else None
         try:
             self.recorder.start()
         except Exception as e:
             core.log.exception("could not open the microphone")
+            mute.end(self._mute_take)
             self.on_error(tr("Microphone: {err}", err=e))
             return False
         if duck_now:
@@ -2321,7 +2344,8 @@ class MainWindow(QMainWindow):
         # The window that has the focus now is the one that gets the text.
         learn, self._learn_take = getattr(self, "_learn_take", False), False
         to_assistant, self._assistant_take = self._assistant_take, False
-        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, live, learn, to_assistant),
+        muted, self._mute_take = self._mute_take, None
+        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, live, learn, to_assistant, muted),
                          daemon=True).start()
 
     def _discard_take(self):
@@ -2329,12 +2353,14 @@ class MainWindow(QMainWindow):
         if live is not None:
             live.cancel()
         self.recorder.finish(self.recorder.detach())
+        mute.end(self._mute_take)                # the others' microphones back at once
+        self._mute_take = None
         self._restore_sound()
         if self._assistant is not None:          # a shortcut, Esc: the assistant key is done too
             self._assistant["over"] = True
             self._assistant_quiet()
 
-    def _stop_and_transcribe_worker(self, take, live=None, learn=False, to_assistant=False):
+    def _stop_and_transcribe_worker(self, take, live=None, learn=False, to_assistant=False, muted=None):
         # The window that has the focus now is the one that gets the text
         # (for the history), read while the trailing audio comes in.
         t = time.monotonic()
@@ -2347,6 +2373,7 @@ class MainWindow(QMainWindow):
         # hotkey. Without this the last word tends to get clipped.
         time.sleep(max(0.0, TRAILING_S - (time.monotonic() - t)))
         audio = self.recorder.finish(take)
+        mute.end(muted)                 # after the trailing audio: the others' microphones too
         self._restore_sound()           # after the trailing audio: the sound comes back now
         if audio is None:
             if live is not None:
@@ -2891,8 +2918,10 @@ def main():
     if not win.krake and not starts_in_tray(sys.argv, win):
         win.show()
     code = app.exec()
+    mute.stop()                     # a take still running: the others' microphones back
     duck.leave_room()               # out of a room's group, then the player and canceller go
     duck.wait()
+    mute.wait()
     room.stop_player()
     echo.stop()                     # these also end with Murmel on their own, even after a crash
     sys.exit(code)

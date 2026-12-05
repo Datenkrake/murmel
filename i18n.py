@@ -292,6 +292,19 @@ DE = {
     "Token:": "Token:",
     "A long-lived token: in Music Assistant, Settings → your profile.":
         "Ein langlebiges Token: in Music Assistant unter Einstellungen → dein Profil.",
+    "Mute other apps' microphones while recording:": "Mikrofone anderer Programme stummschalten, während Murmel aufnimmt:",
+    "While dictating and for the assistant": "Beim Diktieren und für den Assistenten",
+    "Only while dictating": "Nur beim Diktieren",
+    "Only for the assistant": "Nur für den Assistenten",
+    "While Murmel records, other programs' microphones are muted, so the\n"
+    "people in a web meeting (Brave, Zoom, Teams, Discord ...) don't hear\n"
+    "you dictate or talk to the assistant. Each gets its sound back when\n"
+    "you let go; one you had muted yourself stays muted.":
+        "Während Murmel aufnimmt, sind die Mikrofone anderer Programme stumm, damit\n"
+        "die Leute in einer Videokonferenz (Brave, Zoom, Teams, Discord …) nicht hören,\n"
+        "wie du diktierst oder mit dem Assistenten sprichst. Jedes bekommt seinen Ton\n"
+        "zurück, wenn du loslässt; eines, das du selbst stummgeschaltet hast, bleibt stumm.",
+    "Never": "Nie",
     "Take the computer's own sound out of the microphone": "Den eigenen Ton des Computers aus dem Mikrofon herausrechnen",
     "Echo cancellation, for laptop speakers and the built-in microphone.\n"
     "Speakerphones and headsets do this themselves. While loud sound plays\n"

@@ -41,6 +41,20 @@ Windows and macOS). What it changes:
   *Settings → Sound*, in three parts: *While you dictate* (the wait and the fades, for all of it),
   *This computer* and *Rooms (Music Assistant)*. Optionally the computer's own sound is also taken out of the microphone (PipeWire's
   WebRTC echo canceller, run by Murmel; your sound is not rerouted).
+- **Quiet in a meeting.** While Murmel records, dictation or the assistant key, the microphones of
+  all other programs are muted (a web meeting in Brave, Zoom, Teams, Discord …), so the people in
+  the meeting don't hear you dictate. They are muted the moment the key goes down, before the duck
+  delay, and a program that starts recording during the take is muted too. When the take ends,
+  after the last trailing syllable (or at once for a take thrown away), exactly the streams Murmel
+  muted get their sound back; one you had muted yourself stays muted. Murmel's own recording, its
+  echo canceller and recordings of a speaker's sound (a screen share) are left alone.
+  *Settings → Sound → This computer → Mute other apps' microphones while recording*: dictation and
+  assistant (default), only one of them, or never; `"mute_mics": "both" | "dictation" |
+  "assistant" | "off"` in `config.json`, which applies at the next press after a hand edit.
+  WirePlumber remembers a program's mute for its next stream, so a meeting left while muted, or a
+  Murmel killed mid-take, would start the next meeting muted: Murmel keeps those streams in
+  `~/.local/state/dictate/muted-mics.json` and unmutes them at its next start, or the program's
+  next stream when it starts.
 - **Rooms.** Speakers that play through [Music Assistant](https://music-assistant.io) are heard by
   the microphone too. Each gets its own mode, and Murmel acts only on the room you are in (picked in
   Settings or in Krake's menu), only while it plays. A Music Assistant player that plays on this

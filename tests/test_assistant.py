@@ -251,12 +251,28 @@ def test_the_duck_delay_holds_for_it_as_for_a_hotkey(held, app):
     assert wait_for(lambda: held.ducks[-1:] == ["restore"], app)
 
 
+def test_it_mutes_other_microphones_at_the_press_as_a_dictation_does(held, app):
+    held.on_press()
+    assert held.mutes == ["mute"]
+    held.on_release()
+    assert wait_for(lambda: held.mutes == ["mute", "unmute"], app)
+
+
+def test_muting_only_while_dictating_leaves_the_assistant_alone(held, app):
+    held.cfg["mute_mics"] = "dictation"
+    held.on_press()
+    held.on_release()
+    assert wait_for(lambda: held.transcribed, app)
+    assert held.mutes == []
+
+
 def test_without_krake_a_notice_and_nothing_is_typed(held, app):
     held.bus.fail = {"SetListening": assistant.NotRunning}
     held.on_press()
     assert wait_for(lambda: held.notes, app, timeout=2)
     assert "Krake is not running" in held.notes[0]
     assert not held.recording_active                                # the take is thrown away
+    assert held.mutes == ["mute", "unmute"]                         # and the microphones back at once
     held.on_release()
     settle(app, 0.2)
     assert held.transcribed == [] and held.typed == []

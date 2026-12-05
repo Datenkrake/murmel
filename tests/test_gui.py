@@ -64,6 +64,10 @@ def window(app, monkeypatch, tmp_path):
     monkeypatch.setattr(gui.duck, "restore", lambda fade=0.0: (ducks.append("restore"), fades.append(fade)))
     monkeypatch.setattr(gui.duck, "stop_fade", lambda: ducks.append("stop"))
     monkeypatch.setattr(gui.duck, "recover", lambda: None)
+    mutes = []                                       # nor the real microphones of other programs
+    monkeypatch.setattr(gui.mute, "begin", lambda: mutes.append("mute") or len(mutes))
+    monkeypatch.setattr(gui.mute, "end", lambda take: take is not None and mutes.append("unmute"))
+    monkeypatch.setattr(gui.mute, "recover", lambda: None)
     monkeypatch.setattr(gui.echo, "start", lambda: False)        # never a real canceller
     typed = []
     monkeypatch.setattr(core, "type_text", lambda text, app="", method="paste": typed.append(text))
@@ -75,7 +79,7 @@ def window(app, monkeypatch, tmp_path):
     monkeypatch.setattr(core, "transcribe", fake_transcribe)
     monkeypatch.setattr(core, "Recorder", FakeRecorder)
     win = gui.MainWindow()
-    win.typed, win.transcribed, win.ducks, win.fades = typed, transcribed, ducks, fades
+    win.typed, win.transcribed, win.ducks, win.fades, win.mutes = typed, transcribed, ducks, fades, mutes
     yield win
     win.hide()
 
@@ -230,6 +234,17 @@ def test_sound_settings_are_saved(app):
     dlg.duck_box.setCurrentIndex(dlg.duck_box.findData("mute"))
     dlg.echo_box.setChecked(True)
     assert (dlg.values()["duck"], dlg.values()["echo_cancel"]) == ("mute", True)
+
+
+def test_muting_other_microphones_is_on_for_both_by_default_and_saved(app):
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG))
+    assert dlg.values()["mute_mics"] == "both"
+    assert dlg.tabs.widget(gui.SettingsDialog.TAB_SOUND).widget().isAncestorOf(dlg.mute_box)
+    assert dlg._sound_cards[1].isAncestorOf(dlg.mute_box)                    # This computer
+    for mode in ("dictation", "assistant", "off"):
+        dlg.mute_box.setCurrentIndex(dlg.mute_box.findData(mode))
+        assert dlg.values()["mute_mics"] == mode
+    assert gui.SettingsDialog(dict(core.DEFAULT_CONFIG, mute_mics="off")).values()["mute_mics"] == "off"
 
 
 def test_each_room_has_its_mode_and_one_is_where_you_are(app):
@@ -761,6 +776,58 @@ def test_a_held_hotkey_records_at_once_and_ducks_only_after_the_delay(window, ap
     window.on_release()
     assert wait_for(lambda: window.typed == ["Hallo Welt, das ist ein Test. "], app)
     assert window.ducks == ["lower", "stop", "restore"]                # a fade down stops, then up
+
+
+def test_other_microphones_are_muted_at_the_press_and_back_after_the_trailing_audio(window, app):
+    held_alt(window, 100)
+    window.on_press()
+    assert window.mutes == ["mute"] and window.ducks == []             # before the duck delay
+    assert wait_for(lambda: window.ducks == ["lower"], app, timeout=2)
+    window.on_release()
+    assert window.mutes == ["mute"]                                    # the trailing audio still comes
+    assert wait_for(lambda: window.mutes == ["mute", "unmute"], app)
+
+
+def test_a_shortcut_gives_the_other_microphones_back_at_once(window, app):
+    held_alt(window, 100)
+    window.on_press()
+    window._last_other = "tab"
+    window.bridge.other_press.emit()
+    app.processEvents()
+    assert window.mutes == ["mute", "unmute"]
+    window.on_release()
+    settle(app, 0.2)
+    assert window.mutes == ["mute", "unmute"]
+
+
+def test_a_toggle_take_keeps_them_muted_until_it_ends(window, app):
+    window.on_press()
+    window.on_release()                                                # tap: recording
+    settle(app, 0.1)
+    assert window.mutes == ["mute"]
+    window.on_press()                                                  # tap: done
+    window.on_release()
+    assert wait_for(lambda: window.mutes == ["mute", "unmute"], app)
+
+
+def test_muting_only_for_the_assistant_leaves_a_dictation_alone(window, app):
+    window.cfg["mute_mics"] = "assistant"
+    window.on_press()
+    window.on_release()
+    window.on_press()
+    window.on_release()
+    assert wait_for(lambda: window.transcribed, app)
+    assert window.mutes == []
+
+
+def test_a_hand_edit_of_the_setting_applies_at_the_next_press(window, app, monkeypatch, tmp_path):
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(core, "CONFIG_PATH", path)
+    path.write_text(json.dumps({"mute_mics": "off"}))
+    window.on_press()
+    window.on_release()
+    assert window.mutes == []
+    window.cancel_recording()
 
 
 def test_a_shortcut_within_the_delay_never_ducks_and_is_thrown_away(window, app):

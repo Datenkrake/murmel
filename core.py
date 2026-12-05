@@ -192,6 +192,9 @@ DEFAULT_CONFIG = {
     "duck":                  "lower",   # other sound while dictating: off | lower | mute (duck.py)
     "duck_to":               20,    # "lower": the % of its own volume each stream on this computer keeps
     "echo_cancel":           False,     # take the computer's own sound out of the mic (echo.py)
+    # Other programs' microphones (a web meeting) muted while you record (mute.py):
+    # both | dictation | assistant | off. Edits to config.json apply at the next press.
+    "mute_mics":             "both",
     # Music Assistant: its players are ducked too (duck.py). Empty: not used.
     "music_assistant_url":   "",
     "music_assistant_token": "",
@@ -356,7 +359,7 @@ def load_config():
 DUCK_DELAY_MAX_MS = 1000
 DUCK_FADE_MAX_MS = 3000
 # Settings a hand edit of config.json changes while Murmel runs (reread_settings).
-LIVE_SETTINGS = ("duck_delay_ms", "duck_fade_ms", "duck_fade_up_ms", "assistant_send")
+LIVE_SETTINGS = ("duck_delay_ms", "duck_fade_ms", "duck_fade_up_ms", "assistant_send", "mute_mics")
 
 
 def _migrate(saved):
