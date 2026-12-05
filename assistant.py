@@ -8,6 +8,9 @@ Krake (github.com/Datenkrake, apps/krake) offers on the session bus
                                 (opens the window if it is closed)
     InsertText(s text, b send)  the dictated text into the assistant's message
                                 field, sent at once if send
+    SetSpeaking(b on)           while the key is held: speech started, or silence
+                                began (speaking.py), for Krake's nudges
+    Preview(s text)             while the key is held, at a pause: all heard so far
 
 and its Agent takes {"op": "send", "session": "assistant", "text": ...} on
 its socket. Krake calls go one after another on a thread of their own
@@ -30,6 +33,7 @@ INTERFACE = "de.datenkrake.Krake"
 AGENT_SOCKET = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "krake-agent.sock"
 ASSISTANT_SESSION = "assistant"
 CALL_TIMEOUT_S = 3
+NUDGE_TIMEOUT_S = 1     # SetSpeaking and Preview: fire and forget
 
 
 class KrakeError(Exception):
@@ -52,13 +56,13 @@ def variant(value) -> str:
     return f"'{text}'"
 
 
-def call(method, *args, run=subprocess.run) -> str:
+def call(method, *args, run=subprocess.run, timeout=CALL_TIMEOUT_S) -> str:
     """Call a method of Krake's; its answer as gdbus prints it, e.g. "(true,)".
     Raises NotRunning, Missing or KrakeError."""
     cmd = ["gdbus", "call", "--session", "--dest", BUS_NAME, "--object-path", OBJECT_PATH,
            "--method", f"{INTERFACE}.{method}", *(variant(a) for a in args)]
     try:
-        done = run(cmd, capture_output=True, text=True, timeout=CALL_TIMEOUT_S)
+        done = run(cmd, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError as e:
         raise KrakeError("gdbus is not installed") from e
     except subprocess.TimeoutExpired as e:
@@ -122,6 +126,14 @@ class Krake:
     # --- the calls (on the Krake thread) ---------------------------------------
     def listening(self, on):
         self._call("SetListening", bool(on))
+
+    def nudge(self, method, *args):
+        """SetSpeaking or Preview: fire and forget. A Krake that is not there,
+        does not know the method or does not answer at once is left alone."""
+        try:
+            self._call(method, *args, timeout=NUDGE_TIMEOUT_S)
+        except KrakeError:
+            pass
 
     def deliver(self, text, send) -> str:
         """The dictated text to the assistant: "sent" (sent at once), "field"

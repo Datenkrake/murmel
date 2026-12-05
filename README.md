@@ -134,13 +134,19 @@ keyboards with different keys.
   with that and is left out here (also one that shares a key with it: ALT R next to ALT).
 - Without Krake there is a notice and the take is thrown away. Text that Krake cannot take is put
   on the clipboard, with a notice.
+- **Nudges.** While the key is held, Krake hears when you start and stop speaking, so it can show
+  short prompts while you say nothing. With the local model, at every pause of 1.5 s Murmel also
+  hands it all it has heard so far, decoded in the background (the final text and the recording
+  are not changed by it). Ordinary dictation never tells Krake anything.
 
 In `config.json`: `"assistant_keys": ["mic_key"]` (up to three) and `"assistant_send": false`
 (applies at the next press after a hand edit). MIC KEY is the microphone key of Keychron
 keyboards (K8 Pro), which the keyboard sends as Super+C.
 
 Krake's side, on D-Bus (`de.datenkrake.Krake` at `/de/datenkrake/Krake`): `SetListening(b)`
-while the key is down, and `InsertText(s text, b send)` for the text. A Krake without
+while the key is down, `SetSpeaking(b)` when speech starts or a silence begins (changes only),
+`Preview(s text)` at a pause, and `InsertText(s text, b send)` for the text. `SetSpeaking` and
+`Preview` are fire and forget (1 s), and nothing is said if Krake lacks them. A Krake without
 `InsertText` gets sent text through the Agent's socket (`$XDG_RUNTIME_DIR/krake-agent.sock`,
 session `assistant`) and the text to check on the clipboard.
 

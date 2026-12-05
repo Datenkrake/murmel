@@ -379,6 +379,12 @@ class LiveTake:
         self._claimed = 0        # samples handed to the recognizer so far
         self._texts: list = []
         self._failed = False
+        self._idle = threading.Event()   # no piece is being decoded: finish() need not wait
+        self._idle.set()
+        # One decode at a time on this recognizer: a piece or a preview. A
+        # piece waits for a preview before it claims its audio; finish() waits
+        # only for a claimed piece, never for a preview (its text is not kept).
+        self._busy = threading.Lock()
         self._wake = threading.Event()
         self._polls = 0
         self._thread = threading.Thread(target=self._run, daemon=True, name="live-take")
@@ -397,16 +403,20 @@ class LiveTake:
             cut = next_cut(samples[start:])
             if cut is None:
                 continue
-            with self._lock:
-                if self._stopped:
+            with self._busy:
+                with self._lock:
+                    if self._stopped:
+                        return
+                    self._claimed = start + cut
+                    self._idle.clear()
+                try:
+                    self._texts.append(self._part(samples, start, start + cut))
+                except Exception:
+                    core.log.exception("decoding a piece during the take failed")
+                    self._failed = True
                     return
-                self._claimed = start + cut
-            try:
-                self._texts.append(self._part(samples, start, start + cut))
-            except Exception:
-                core.log.exception("decoding a piece during the take failed")
-                self._failed = True
-                return
+                finally:
+                    self._idle.set()
 
     def cancel(self) -> None:
         with self._lock:
@@ -425,10 +435,44 @@ class LiveTake:
             tail = rec.transcribe(samples[start:])
         else:
             tail = self._part(samples.astype(np.float32) / 32768.0, start, len(samples), rec)
-        self._thread.join()
+        self._idle.wait()           # a piece that claimed its audio; a preview is not waited for
         if self._failed:
             return None
         return " ".join(t for t in [*self._texts, tail] if t)
+
+    def preview(self, done: Callable[[str], None]) -> bool:
+        """Decode all heard so far in the background and hand the text to
+        done(text), unless the take ends first. Only what the pieces decoded
+        and the rest of the audio once more: the pieces, and so the take's
+        own text, stay as they are. False (nothing started) while the
+        recognizer is loading or busy with a piece or the last preview."""
+        if self._stopped or not self._rec.is_ready() or not self._busy.acquire(blocking=False):
+            return False
+        threading.Thread(target=self._preview, args=(done,), daemon=True, name="live-preview").start()
+        return True
+
+    def _preview(self, done: Callable[[str], None]) -> None:
+        try:
+            if self._stopped:
+                return
+            audio = self._read()
+            if audio is None:
+                return
+            samples = audio.reshape(-1)
+            start, texts = self._claimed, list(self._texts)
+            if len(samples) - start > MAX_CHUNK_S * TARGET_SR:   # nobody paused for long: no context
+                tail = self._rec.transcribe(samples[start:])
+            elif len(samples) > start:
+                tail = self._part(samples.astype(np.float32) / 32768.0, start, len(samples))
+            else:
+                tail = ""
+        except Exception:
+            core.log.exception("the preview during the take failed")
+            return
+        finally:
+            self._busy.release()
+        if not self._stopped:
+            done(" ".join(t for t in [*texts, tail] if t))
 
     def _part(self, samples: np.ndarray, start: int, end: int, rec=None) -> str:
         """The words between start and end, decoded with the context around them."""

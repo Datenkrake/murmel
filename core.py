@@ -847,6 +847,13 @@ class Recorder:
         """The running take (it keeps growing), or None."""
         return self._take
 
+    def audio_since(self, take, start):
+        """What a take gained after its first start chunks, and how many it
+        has now: (audio or None, count)."""
+        with self.lock:
+            chunks, count = take[start:], len(take)
+        return (np.concatenate(chunks, axis=0) if chunks else None), count
+
     def audio_of(self, take):
         """A take's audio so far, without ending it, or None."""
         with self.lock:

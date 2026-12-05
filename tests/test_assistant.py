@@ -6,6 +6,7 @@ import subprocess
 import threading
 import time
 
+import numpy as np
 import pytest
 
 import assistant
@@ -157,7 +158,7 @@ class FakeBus:
         self.calls = []
         self.fail = fail or {}
 
-    def __call__(self, method, *args):
+    def __call__(self, method, *args, timeout=None):
         self.calls.append((method, *args))
         if method in self.fail:
             raise self.fail[method](method)
@@ -392,3 +393,104 @@ def test_a_tap_of_super_is_its_menu_not_a_take_for_krake(super_held, app):
     assert not held.recording_active and not held.recorder.recording
     settle(app, 0.3)
     assert held.bus.calls == [] and held.transcribed == [] and held.typed == []
+
+
+# --- telling Krake when the take speaks (speaking.py) ---------------------------------------
+
+def _sound(seconds, rms):
+    rng = np.random.default_rng(int(seconds * 1000 + rms))
+    t = np.arange(int(seconds * 16000)) / 16000
+    wobble = 0.55 + 0.45 * np.sin(2 * np.pi * 4 * t) if rms > 1000 else 1.0     # syllables
+    return (rng.standard_normal(len(t)) * rms * wobble).astype(np.int16).reshape(-1, 1)
+
+
+def speak(window, seconds):
+    _grow(window, _sound(seconds, 3000))
+
+
+def hush(window, seconds):
+    _grow(window, _sound(seconds, 30))
+
+
+def _grow(window, audio):
+    with window.recorder.lock:
+        window.recorder.current().append(audio)
+
+
+def nudges(bus):
+    return [c for c in bus.calls if c[0] in ("SetSpeaking", "Preview")]
+
+
+class FakeLive:
+    """A LiveTake whose preview has heard "Daten Krake ist da"."""
+
+    pieces = 0
+
+    def __init__(self):
+        self.previews = 0
+
+    def preview(self, done):
+        self.previews += 1
+        threading.Thread(target=done, args=("Daten Krake  ist da",), daemon=True).start()
+        return True
+
+    def cancel(self):
+        pass
+
+
+def test_krake_hears_when_the_held_take_speaks_and_stops(held, app):
+    held.on_press()
+    hush(held, 0.5)
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=2)
+    speak(held, 1.0)
+    assert wait_for(lambda: nudges(held.bus) == [("SetSpeaking", True)], app, timeout=2)
+    hush(held, 0.6)
+    assert wait_for(lambda: nudges(held.bus) == [("SetSpeaking", True), ("SetSpeaking", False)], app, timeout=2)
+    held.on_release()
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
+    assert held.bus.calls == [("SetListening", True), ("SetSpeaking", True), ("SetSpeaking", False),
+                              ("SetListening", False), ("InsertText", TEXT, False)]
+    assert held._feed is None
+
+
+def test_at_a_pause_krake_gets_what_was_heard_with_the_vocabulary(held, app, monkeypatch):
+    live = FakeLive()
+    monkeypatch.setattr(core, "live_take", lambda recorder, cfg: live)
+    held.cfg["vocabulary"] = "Daten Krake -> Datenkrake"
+    held.on_press()
+    hush(held, 0.5)
+    speak(held, 1.0)
+    hush(held, 1.0)
+    settle(app, 0.3)
+    assert live.previews == 0                                       # not 1.5 s yet
+    hush(held, 0.6)
+    assert wait_for(lambda: ("Preview", "Datenkrake ist da") in held.bus.calls, app, timeout=2)
+    assert live.previews == 1
+    held.on_release()
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)   # the text as ever
+
+
+def test_ordinary_dictation_tells_krake_nothing(window, app):
+    bus = FakeBus()
+    window.krake_link = assistant.Krake(call=bus)
+    window.on_press()                                               # the dictation key, toggle
+    window.on_release()
+    assert window.recording_active and window._feed is None
+    hush(window, 0.5)
+    speak(window, 1.0)
+    hush(window, 2.0)
+    settle(app, 0.4)
+    window.on_press()
+    window.on_release()
+    assert wait_for(lambda: window.typed, app)
+    assert bus.calls == []
+
+
+def test_a_shortcut_ends_the_feed_too(held, app):
+    held.on_press()
+    assert wait_for(lambda: held.bus.calls, app, timeout=2)
+    feed = held._feed
+    held._last_other = "tab"
+    held.bridge.other_press.emit()
+    app.processEvents()
+    assert feed.stopped and held._feed is None

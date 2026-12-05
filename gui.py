@@ -31,6 +31,7 @@ import history
 import i18n
 import ma
 import room
+import speaking
 import theme
 from i18n import tr
 
@@ -1528,6 +1529,7 @@ class MainWindow(QMainWindow):
         self.krake_link = assistant.Krake()      # the assistant key's calls to Krake
         self._assistant = None           # the assistant key's hold: {"press", "name", "listening", "over"}
         self._assistant_take = False     # the take being transcribed goes to the assistant
+        self._feed = None                # speaking.Feed: Krake hears when the held assistant key's take speaks
         self._caps_lock = threading.Lock()       # Caps Lock follows the recording (capslock.py)
         self._caps_want = False
         self._caps_busy = False
@@ -2174,6 +2176,7 @@ class MainWindow(QMainWindow):
         if not self.recording_active:      # no microphone or no model: said already
             self._assistant["over"] = True
             return
+        self._start_feed()
         if name in MODIFIER_ASSISTANT_KEYS:
             delay = self._duck_delay()
             QTimer.singleShot(round(delay * 1000), lambda: self._assistant_alone(press))
@@ -2185,6 +2188,30 @@ class MainWindow(QMainWindow):
         a = self._assistant
         a["listening"] = True
         self.krake_link.post(lambda k: k.listening(True), self._krake_failed(a["press"]))
+        if self._feed is not None:
+            self._feed.tell()              # after SetListening: Krake takes SetSpeaking only then
+
+    def _start_feed(self):
+        """Krake hears when the take speaks, and what it said so far at a
+        pause (speaking.py); only for the assistant key, never for dictation."""
+        self._end_feed()
+        recorder = self.recorder           # not self: the feed's thread must hold no Qt object
+        take = recorder.current()
+        if take is None:
+            return
+        seen = [0]
+
+        def read():
+            audio, seen[0] = recorder.audio_since(take, seen[0])
+            return audio
+        repl = core.parse_vocabulary(self.cfg.get("vocabulary"))[1]
+        self._feed = speaking.Feed(read, self.krake_link, live=self._live, rate=core.SAMPLE_RATE,
+                                   clean=lambda text: core.apply_replacements(text, repl)).start()
+
+    def _end_feed(self):
+        feed, self._feed = self._feed, None
+        if feed is not None:
+            feed.stop()
 
     def _assistant_alone(self, press):
         """A modifier as the assistant key was held alone for the duck delay:
@@ -2216,6 +2243,7 @@ class MainWindow(QMainWindow):
 
     def _assistant_quiet(self):
         """Krake stops showing that it listens, if it was told it does."""
+        self._end_feed()
         a = self._assistant
         if a is not None and a["listening"]:
             a["listening"] = False
@@ -2230,6 +2258,7 @@ class MainWindow(QMainWindow):
 
     def _assistant_release(self):
         a, self._assistant = self._assistant, None
+        self._end_feed()
         self.key_held = False
         self._duck_pending = None
         held = time.monotonic() - a["press"]
