@@ -1323,7 +1323,7 @@ class MainWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
-        theme.ground(self)
+        theme.frameless(self)
         v = QVBoxLayout(central)
         sp = theme.SPACE
         v.setContentsMargins(sp["xl"] + 4, sp["xl"], sp["xl"] + 4, sp["xl"])
@@ -1347,6 +1347,15 @@ class MainWindow(QMainWindow):
         self.settings_btn = QPushButton(tr("Settings"))
         self.settings_btn.clicked.connect(lambda: self.open_settings())
         header.addWidget(self.settings_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        # No title bar (theme.frameless): its close is this button.
+        self.close_btn = QPushButton("×")
+        self.close_btn.setObjectName("ghost")
+        side = self.settings_btn.sizeHint().height()
+        self.close_btn.setFixedSize(side, side)
+        self.close_btn.setStyleSheet("padding: 0; font-size: 20px;")      # the theme's padding fills a square
+        self.close_btn.setToolTip(tr("Close the window. Murmel keeps listening for its key."))
+        self.close_btn.clicked.connect(self._close_window)
+        header.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         v.addLayout(header)
 
         # The state: the hotkeys as keys, the state big beside them, how the key works under it.
@@ -2136,6 +2145,14 @@ class MainWindow(QMainWindow):
         if (event.type() == QEvent.Type.WindowStateChange and self.isMinimized()
                 and self.hides_to_background()):
             QTimer.singleShot(0, self.hide)
+
+    def _close_window(self):
+        """The ✕ in the header: into the background like the title bar's close
+        did; quits only where nothing could bring the window back."""
+        if self.hides_to_background():
+            self.hide()
+        else:
+            self.close()
 
     def hides_to_background(self):
         """Something brings the window back: its own tray icon, or Krake."""

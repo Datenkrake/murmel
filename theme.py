@@ -403,6 +403,14 @@ def paint_ground(widget, clip=None) -> None:
     p = QPainter(widget)
     if clip is not None:
         p.setClipRect(clip)
+    radius = getattr(widget, "_rounded", 0)     # a window without a title bar (frameless)
+    if radius:
+        from PyQt6.QtCore import QRectF
+        from PyQt6.QtGui import QPainterPath
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(widget.rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+        p.setClipPath(shape, Qt.ClipOperation.IntersectClip)
     line = QLinearGradient(0, 0, w, h)
     line.setColorAt(0, QColor(GROUND_FROM))
     line.setColorAt(1, QColor(GROUND_TO))
@@ -417,7 +425,85 @@ def paint_ground(widget, clip=None) -> None:
         c.setAlpha(0)
         glow.setColorAt(1, c)
         p.fillRect(widget.rect(), glow)
+    if radius:
+        p.setClipping(False)
+        p.setPen(QColor(LINE_STRONG))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(shape)
     p.end()
+
+
+EDGE_GRAB = 7     # px at a frameless window's edge that resize it
+
+
+_EDGE_CURSORS = {
+    Qt.Edge.LeftEdge: Qt.CursorShape.SizeHorCursor, Qt.Edge.RightEdge: Qt.CursorShape.SizeHorCursor,
+    Qt.Edge.TopEdge: Qt.CursorShape.SizeVerCursor, Qt.Edge.BottomEdge: Qt.CursorShape.SizeVerCursor,
+    Qt.Edge.LeftEdge | Qt.Edge.TopEdge: Qt.CursorShape.SizeFDiagCursor,
+    Qt.Edge.RightEdge | Qt.Edge.BottomEdge: Qt.CursorShape.SizeFDiagCursor,
+    Qt.Edge.RightEdge | Qt.Edge.TopEdge: Qt.CursorShape.SizeBDiagCursor,
+    Qt.Edge.LeftEdge | Qt.Edge.BottomEdge: Qt.CursorShape.SizeBDiagCursor,
+}
+
+
+class _Frameless(QObject):
+    """A window without a title bar: dragged by any spot that is not a
+    control, resized at its edges (the window manager does both)."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.window = window
+
+    def _edges(self, pos):
+        w, h, g = self.window.width(), self.window.height(), EDGE_GRAB
+        edges = Qt.Edge(0)
+        if pos.x() < g:
+            edges |= Qt.Edge.LeftEdge
+        elif pos.x() > w - g:
+            edges |= Qt.Edge.RightEdge
+        if pos.y() < g:
+            edges |= Qt.Edge.TopEdge
+        elif pos.y() > h - g:
+            edges |= Qt.Edge.BottomEdge
+        return edges
+
+    def eventFilter(self, obj, event):
+        t = event.type()
+        if t not in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseMove, QEvent.Type.Leave):
+            return False
+        if t == QEvent.Type.Leave:
+            self.window.unsetCursor()
+            return False
+        pos = obj.mapTo(self.window, event.position().toPoint()) if obj is not self.window \
+            else event.position().toPoint()
+        edges = self._edges(pos)
+        if t == QEvent.Type.MouseMove:
+            if event.buttons() == Qt.MouseButton.NoButton:
+                cursor = _EDGE_CURSORS.get(edges)
+                self.window.setCursor(cursor) if cursor else self.window.unsetCursor()
+            return False
+        if event.button() != Qt.MouseButton.LeftButton or self.window.windowHandle() is None:
+            return False
+        if edges:
+            self.window.windowHandle().startSystemResize(edges)
+        else:
+            self.window.windowHandle().startSystemMove()
+        return True
+
+
+def frameless(window, radius=14) -> None:
+    """No title bar: rounded corners, a thin edge, dragged anywhere a click
+    is not taken by a control, resized at the edges. The window needs a way to
+    close itself (a button of its own)."""
+    window.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
+    window.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+    window._rounded = radius
+    window._frameless = _Frameless(window)
+    for w in (window, getattr(window, "centralWidget", lambda: None)()):
+        if w is not None:
+            w.setMouseTracking(True)
+            w.installEventFilter(window._frameless)
+    ground(window)
 
 
 def ground(widget) -> None:

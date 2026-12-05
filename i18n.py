@@ -217,6 +217,7 @@ DE = {
     "Leave it": "Nicht ändern",
     "Music Assistant": "Music Assistant",
     "Rooms": "Räume",
+    "Close the window. Murmel keeps listening for its key.": "Fenster schließen. Murmel hört weiter auf seine Taste.",
     "What Murmel does about a speaker that plays while you dictate in its room.\n"
     "Pick the room you are in here or in Krake's Murmel menu.":
         "Was Murmel mit einem Lautsprecher macht, der spielt, während du in seinem Raum diktierst.\n"
