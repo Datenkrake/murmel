@@ -65,6 +65,13 @@ Windows and macOS). What it changes:
 2. **Speak.**
 3. **Let go**, or tap again. The text is pasted where your cursor is, with a space after it.
 
+A held hotkey counts only once it has been down alone for a moment (`hold_delay_ms`, 200 ms by
+default; *Settings → Advanced → Wait before a hold counts*). A shortcut with it, such as Alt+Tab or
+Alt+Shift, or a quicker tap does nothing at all: no recording, no pill, other sound stays as it is.
+The take still begins 0.5 s before the press, so no word is lost; keys set to *Toggle* start at
+once. The value can also be changed by hand in `config.json`; it applies at the next press, no
+restart needed.
+
 Esc throws a recording away; so does any other key or click while a held hotkey is down (a
 shortcut such as Ctrl+C), and a hold shorter than the minimum under *Settings → Advanced* is
 discarded. Optional single keys paste or copy the last dictation again

@@ -172,6 +172,43 @@ def test_recorder_take_starts_with_the_preroll():
     assert audio[0, 0] == 6 and audio[-1, 0] == 99
 
 
+def test_recorder_keeps_more_preroll_when_asked():
+    r = _QuietRecorder()
+    r.preroll = 0.7                 # a take that starts 0.2 s after the press
+    for v in range(1, 11):
+        r._callback(_chunk(v), 1600, None, None)
+    r.start()
+    audio = r.stop()
+    assert len(audio) == int(0.7 * core.SAMPLE_RATE) and audio[0, 0] == 4
+
+
+def test_hold_delay_in_seconds_within_bounds():
+    assert core.hold_delay({}) == core.DEFAULT_CONFIG["hold_delay_ms"] / 1000
+    assert 0.15 <= core.hold_delay({}) <= 0.25
+    assert core.hold_delay({"hold_delay_ms": 0}) == 0
+    assert core.hold_delay({"hold_delay_ms": "120"}) == 0.12
+    assert core.hold_delay({"hold_delay_ms": -5}) == 0
+    assert core.hold_delay({"hold_delay_ms": 99999}) == core.HOLD_DELAY_MAX_MS / 1000
+    assert core.hold_delay({"hold_delay_ms": "soon"}) == core.hold_delay({})
+    assert core.hold_delay({"hold_delay_ms": None}) == core.hold_delay({})
+
+
+def test_reread_settings_takes_only_the_named_keys_and_only_when_the_file_changed(tmp_path):
+    path = tmp_path / "config.json"
+    cfg = {"hold_delay_ms": 200, "key": "alt"}
+    assert not core.reread_settings(cfg, ("hold_delay_ms",), path)        # no file: as it is
+    path.write_text(json.dumps({"hold_delay_ms": 300, "key": "f9"}))
+    assert core.reread_settings(cfg, ("hold_delay_ms",), path)
+    assert cfg == {"hold_delay_ms": 300, "key": "alt"}
+    cfg["hold_delay_ms"] = 50                                               # Settings changed it
+    assert not core.reread_settings(cfg, ("hold_delay_ms",), path)        # file unchanged
+    assert cfg["hold_delay_ms"] == 50
+    path.write_text("{broken")
+    os.utime(path, ns=(1, 1))
+    assert not core.reread_settings(cfg, ("hold_delay_ms",), path)
+    assert cfg["hold_delay_ms"] == 50
+
+
 def test_recorder_detached_take_keeps_collecting_until_finish():
     r = _QuietRecorder()
     r.start()

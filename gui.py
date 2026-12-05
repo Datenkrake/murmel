@@ -157,6 +157,7 @@ class Bridge(QObject):
     hotkey_press = pyqtSignal(bool)         # True: Caps Lock, which always toggles
     hotkey_release = pyqtSignal(bool)
     other_press = pyqtSignal()
+    tolerated_press = pyqtSignal()          # Shift or Super, which cancel no recording
     transcribed = pyqtSignal(str)
     error = pyqtSignal(str)
     notify = pyqtSignal(str, str, int)   # msg, urgency, timeout_ms
@@ -528,12 +529,24 @@ class SettingsDialog(QDialog):
         self.threshold_box.setSuffix(" s")
         self.threshold_box.setValue(float(cfg.get("threshold", 0.0)))
         self.threshold_box.setToolTip(tr(
-            "Recording starts immediately on press; release sends for transcription.\n"
+            "Measured from the press; release sends for transcription.\n"
             "If you release before this duration, the recording is discarded. 0 =\n"
             "always send. Recommended ~2.0s when bound to Ctrl/Alt/Shift so brief\n"
             "taps and shortcuts don't transcribe."
         ))
         f.addRow(tr("Min hold to send:"), self.threshold_box)
+        self.hold_delay_box = QSpinBox()
+        self.hold_delay_box.setRange(0, core.HOLD_DELAY_MAX_MS)
+        self.hold_delay_box.setSingleStep(25)
+        self.hold_delay_box.setSuffix(" ms")
+        self.hold_delay_box.setValue(round(core.hold_delay(cfg) * 1000))
+        self.hold_delay_box.setToolTip(tr(
+            "A held hotkey counts only after it has been down this long on its own.\n"
+            "A shortcut with it (Alt+Tab) or a shorter tap does nothing: no recording,\n"
+            "other sound stays as it is. The take still begins just before the press.\n"
+            "0 = at once. Keys that toggle always start at once."
+        ))
+        f.addRow(tr("Wait before a hold counts:"), self.hold_delay_box)
 
         # Single keys for the last dictation; the hotkey system knows no combos.
         self.paste_key_box = self._key_choice(cfg.get("paste_last_key", ""))
@@ -907,6 +920,7 @@ class SettingsDialog(QDialog):
             "key":                   self.key_box.currentData(),
             "model":                 self.model_box.currentData(),
             "threshold":             float(self.threshold_box.value()),
+            "hold_delay_ms":         int(self.hold_delay_box.value()),
             "vocabulary":            self.vocab_edit.toPlainText().strip(),
             "hotword_bonus":         {w: b for w, b in self._bonus.items()
                                       if w in core.parse_vocabulary(self.vocab_edit.toPlainText())[0]},
@@ -1323,6 +1337,7 @@ class MainWindow(QMainWindow):
         self.bridge.hotkey_press.connect(self.on_press)
         self.bridge.hotkey_release.connect(self.on_release)
         self.bridge.other_press.connect(self.on_other_press)
+        self.bridge.tolerated_press.connect(self.on_tolerated_press)
         self.bridge.transcribed.connect(self.on_transcribed)
         self.bridge.error.connect(self.on_error)
         self.bridge.notify.connect(self.on_notify)
@@ -1351,6 +1366,7 @@ class MainWindow(QMainWindow):
         self.listener = None
         self._target_keys = set()
         self._last_other = None
+        self._pending = None             # press_time of a held hotkey still in its hold_delay_ms
 
         self.press_time = 0.0
 
@@ -1742,7 +1758,9 @@ class MainWindow(QMainWindow):
                 elif what == "cancel":
                     self.bridge.cancel.emit()
                 elif what == "tolerated":
-                    return   # Super / Shift alone, e.g. from the Copilot macro: not a cancel
+                    # Super / Shift alone, e.g. from the Copilot macro: not a
+                    # cancel, but a hotkey still waiting is a shortcut (Alt+Shift).
+                    self.bridge.tolerated_press.emit()
                 elif what == "paste_last":
                     self.bridge.paste_last.emit()
                 elif what == "copy_last":
@@ -1770,6 +1788,7 @@ class MainWindow(QMainWindow):
             self.listener = None
         self.key_held = False
         self.combo = False
+        self._pending = None
         self.recording_active = False
         self.start_listener()
 
@@ -1798,23 +1817,55 @@ class MainWindow(QMainWindow):
             self.stop_and_transcribe()
             self.recording_active = False
             self._session_toggle = False
-        else:
-            # Known before the recording starts: the pill shows it in its own colour.
-            name = self._hotkey_name()
-            self._learn_take = name in core.learn_keys(self.cfg)
-            if self._learn_take:
-                self._learn_key_name = name             # the learn window names the key you use
-                if not self._learn_window_open():
-                    # The learn key first opens the window with the last dictation;
-                    # only takes while it is open are recorded (tests of the word).
-                    self._learn_take = False
-                    self.on_learn(self.last_text, getattr(self, "_last_audio", None))
-                    return
-            if self.start_recording():
-                self.recording_active = True
-                self._session_toggle = toggle
-            else:
+            return
+        delay = 0.0 if toggle else self._hold_delay()
+        if delay > 0:
+            # Held: it counts only when it is still down, alone, after the delay.
+            # Until then nothing happens: no recording, no ducking, no pill.
+            press = self.press_time
+            self._pending = press
+            QTimer.singleShot(round(delay * 1000), lambda: self._hold_confirmed(press))
+            return
+        self._begin(toggle)
+
+    def _hold_delay(self) -> float:
+        """hold_delay_ms in seconds, a hand edit of config.json included. The
+        recorder keeps that much more audio, so a take still begins
+        PREROLL_SECONDS before the press."""
+        core.reread_settings(self.cfg, ("hold_delay_ms",))
+        delay = core.hold_delay(self.cfg)
+        self.recorder.preroll = core.PREROLL_SECONDS + delay
+        return delay
+
+    def _hold_confirmed(self, press):
+        """The hold delay ran out: a hotkey still held alone starts now."""
+        if self._pending != press or self.press_time != press:
+            return                       # a newer press, or the listener restarted
+        self._pending = None
+        if not self.key_held or self.combo:
+            return                       # let go or a shortcut: logged there
+        core.log.info("hotkey %s held %.2fs alone: starts", self._hotkey_name(),
+                      time.monotonic() - press)
+        self._begin(False)
+
+    def _begin(self, toggle):
+        """The press counts: start a take (or open the learn window)."""
+        # Known before the recording starts: the pill shows it in its own colour.
+        name = self._hotkey_name()
+        self._learn_take = name in core.learn_keys(self.cfg)
+        if self._learn_take:
+            self._learn_key_name = name             # the learn window names the key you use
+            if not self._learn_window_open():
+                # The learn key first opens the window with the last dictation;
+                # only takes while it is open are recorded (tests of the word).
                 self._learn_take = False
+                self.on_learn(self.last_text, getattr(self, "_last_audio", None))
+                return
+        if self.start_recording():
+            self.recording_active = True
+            self._session_toggle = toggle
+        else:
+            self._learn_take = False
 
     SUPER_MASK_KEY = "F24"
 
@@ -1839,6 +1890,10 @@ class MainWindow(QMainWindow):
         if not self.key_held:
             return
         self.combo = True
+        if self._pending is not None:
+            self._pending = None
+            core.log.info("hotkey %s: shortcut with %s, ignored", self._hotkey_name(), self._last_other)
+            return
         # Only abort if this hold started the recording (PTT). In toggle mode
         # a combo while pressing the hotkey shouldn't kill an ongoing session
         # that was started by a previous tap.
@@ -1848,6 +1903,14 @@ class MainWindow(QMainWindow):
             self.set_status("ready", tr("Cancelled (combo)"))
             held = time.monotonic() - self.press_time
             core.log.info("cancelled after %.1fs by %s", held, self._last_other)    # no message: the pill fades out
+
+    def on_tolerated_press(self):
+        """Shift or Super: a hotkey still in its hold delay is a shortcut
+        (Alt+Shift); a running take goes on."""
+        if self.key_held and self._pending is not None:
+            self.combo = True
+            self._pending = None
+            core.log.info("hotkey %s: shortcut with Shift/Super, ignored", self._hotkey_name())
 
     def cancel_recording(self):
         """Esc: drop the running recording, in either mode. Nothing is
@@ -1866,6 +1929,11 @@ class MainWindow(QMainWindow):
 
     def on_release(self, toggle_key=False):
         self.key_held = False
+        if self._pending is not None:
+            self._pending = None
+            core.log.info("hotkey %s up after %.2fs, within the hold delay: ignored",
+                          self._hotkey_name(), time.monotonic() - self.press_time)
+            return
         core.log.info("hotkey %s up after %.2fs", self._hotkey_name(), time.monotonic() - self.press_time)
         if self._press_toggle:
             return                       # toggle: the take goes on until the next press
