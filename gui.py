@@ -346,6 +346,22 @@ class SettingsDialog(QDialog):
                                     "it can cut into your voice too: if words go missing, turn it off."))
         self.form.addRow("", self.echo_box)
 
+        # How the text gets into the window (also under the main window's last dictation).
+        self.output_box = QComboBox()
+        self.output_box.addItem(tr("Paste"), "paste")
+        self.output_box.addItem(tr("Type keys"), "type")
+        self.output_box.setCurrentIndex(max(self.output_box.findData(cfg.get("output_method", "paste")), 0))
+        self.output_box.setToolTip(tr("Paste: one key press for the whole text, your clipboard comes back after.\n"
+                                      "Type keys: one key press per character; leaves the clipboard alone."))
+        self.space_box = QCheckBox(tr("Space after"))
+        self.space_box.setChecked(bool(cfg.get("trailing_space", True)))
+        insert = QWidget()
+        h = QHBoxLayout(insert)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.output_box, 1)
+        h.addWidget(self.space_box)
+        self.form.addRow(tr("Insert text by:"), insert)
+
         self.form = self._card_form(tr("Speech recognition"), cards=self._general_cards)
         self.provider_box = QComboBox()
         # The offline model first, the cloud and server providers follow as "Optional".
@@ -878,6 +894,8 @@ class SettingsDialog(QDialog):
             "openai_api_key":        self._keys.get("openai", ""),
             "key_modes":             self._key_modes(),
             "pill":                  self.pill_box.currentData(),
+            "output_method":         self.output_box.currentData(),
+            "trailing_space":        self.space_box.isChecked(),
             "duck":                  self.duck_box.currentData(),
             "echo_cancel":           self.echo_box.isChecked(),
             "rooms":                 {pid: {"name": name, "mode": box.currentData(), "to": to.value()}
@@ -1507,6 +1525,15 @@ class MainWindow(QMainWindow):
             "alone, but long text can take seconds to arrive in some terminals."
         ))
 
+    def _sync_output_controls(self):
+        """The main window's insert controls, after Settings changed them."""
+        for w, on in ((self.type_radio, self.cfg.get("output_method") == "type"),
+                      (self.paste_radio, self.cfg.get("output_method") != "type"),
+                      (self.space_check, bool(self.cfg.get("trailing_space", True)))):
+            w.blockSignals(True)
+            w.setChecked(on)
+            w.blockSignals(False)
+
     def on_trailing_space_changed(self, on):
         if on != self.cfg.get("trailing_space", True):
             self.cfg["trailing_space"] = on
@@ -1604,12 +1631,24 @@ class MainWindow(QMainWindow):
         self.update_info()
 
     def open_settings(self, tab=0):
-        dlg = SettingsDialog(self.cfg, self)
+        open_dlg = getattr(self, "_settings_dlg", None)
+        if open_dlg is not None:                    # already open (Krake's menu, twice)
+            open_dlg.raise_()
+            open_dlg.activateWindow()
+            return
+        # In Krake there is no main window to sit on: Settings is a window of its own.
+        dlg = SettingsDialog(self.cfg, None if self.krake else self)
         dlg.tabs.setCurrentIndex(tab)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        self._settings_dlg = dlg
+        try:
+            accepted = dlg.exec() == QDialog.DialogCode.Accepted
+        finally:
+            self._settings_dlg = None
+        if accepted:
             old_lang = i18n.language()
             old_room = room.selected(self.cfg)
             self.cfg.update(dlg.values())
+            self._sync_output_controls()
             if room.selected(self.cfg) != old_room:
                 duck.leave_room()                   # the group of the room before
             duck.configure(self.cfg)
@@ -2178,6 +2217,10 @@ class MainWindow(QMainWindow):
                 self.show_window()
 
     def show_window(self):
+        if self.krake:
+            # Under Krake, Murmel is its tray menu: no main window; Settings instead.
+            self.open_settings()
+            return
         self.showNormal()
         self.raise_()
         self.activateWindow()
@@ -2209,6 +2252,7 @@ class MainWindow(QMainWindow):
             "paste-last": lambda: self.paste_last(refocus=True),
             "copy-last": self.copy_last,
             "history": self.open_history,
+            "settings": self.open_settings,
         }
         if command.startswith("room"):
             self.select_room(command[4:].strip())
@@ -2415,7 +2459,7 @@ def main():
     app.setQuitOnLastWindowClosed(not has_tray and KRAKE_FLAG not in sys.argv)
     win = MainWindow()
     win._show_server = listen_for_show(win)
-    if not starts_in_tray(sys.argv, win):
+    if not win.krake and not starts_in_tray(sys.argv, win):
         win.show()
     code = app.exec()
     duck.leave_room()               # out of a room's group, then the player and canceller go

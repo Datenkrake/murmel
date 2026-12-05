@@ -601,3 +601,21 @@ def test_names_and_terms_is_a_list_that_edits_the_text(app):
     assert v["hotword_bonus"] == {"Datenkrake": 3.0}                 # a forgotten word loses its preference
     wl.as_text.setChecked(True)                                       # the raw text, for anything unusual
     assert not dlg.vocab_edit.isHidden() and wl.scroll.isHidden()
+
+
+def test_under_krake_there_is_no_main_window_only_settings(window, monkeypatch):
+    opened = []
+    monkeypatch.setattr(window, "open_settings", lambda tab=0: opened.append(tab))
+    window.krake = True
+    window.show_window()                                 # a second start, or an old Krake menu
+    window.remote_command("settings")                    # Krake's Settings item
+    assert opened == [0, 0] and not window.isVisible()
+
+
+def test_how_the_text_is_inserted_is_in_settings_too(app):
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, output_method="type", trailing_space=False))
+    assert dlg.output_box.currentData() == "type" and not dlg.space_box.isChecked()
+    dlg.output_box.setCurrentIndex(dlg.output_box.findData("paste"))
+    dlg.space_box.setChecked(True)
+    v = dlg.values()
+    assert v["output_method"] == "paste" and v["trailing_space"] is True

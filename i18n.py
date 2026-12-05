@@ -309,6 +309,10 @@ DE = {
     "Adds a space after each dictation, so the next one does not\nstart right after the full stop.":
         "Fügt nach jedem Diktat ein Leerzeichen ein, damit das nächste\nnicht direkt am Punkt klebt.",
     "Type keys": "Tasten tippen",
+    "Paste: one key press for the whole text, your clipboard comes back after.\n"
+    "Type keys: one key press per character; leaves the clipboard alone.":
+        "Einfügen: ein Tastendruck für den ganzen Text, deine Zwischenablage kommt danach zurück.\n"
+        "Tasten tippen: ein Tastendruck pro Zeichen; lässt die Zwischenablage in Ruhe.",
     "Puts the text on the clipboard, presses the paste shortcut of the focused\n"
     "window (Ctrl+Shift+V in terminals) and restores your clipboard afterwards.\n"
     "One key press for the whole text, so long dictations arrive at once.\n"
