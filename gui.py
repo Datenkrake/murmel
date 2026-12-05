@@ -2761,11 +2761,23 @@ def listen_for_show(win):
         core.log.warning("no show server: %s", server.errorString())
         return server
 
+    # The connections still open, kept here until Qt has deleted them. Their
+    # handlers below and the connection refer to each other; once
+    # on_connection had returned, nothing else held them, and a garbage
+    # collection (building the Settings dialog sets one off) freed the
+    # handlers while Qt still had them connected: Krake closing the socket
+    # then called freed code (SIGSEGV; the Settings window stayed black until
+    # the crashed Murmel was gone). Held from here, they stay reachable.
+    live = {}
+
     def on_connection():
         conn = server.nextPendingConnection()
         if conn is None:
             win.show_window()
             return
+        key = id(conn)
+        live[key] = conn
+        conn.destroyed.connect(lambda *_: live.pop(key, None))    # not a closure over conn
         # "<command>\n", or plain "show" from an older second start.
         state = {"buf": b"", "done": False}
 

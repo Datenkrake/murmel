@@ -439,6 +439,38 @@ def test_a_socket_command_runs_after_the_socket_is_done_with(window, app, monkey
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)   # the closed connection, now
 
 
+def test_a_socket_closed_after_its_command_ran_survives_a_garbage_collection(window, app, monkeypatch):
+    """Krake's Settings item writes "settings\\n" and closes a moment later.
+    The Settings dialog, built in between, sets off Python's garbage
+    collector, which took the connection's handlers (unreachable once the
+    connection's own function had returned) for garbage and freed them; the
+    disconnect then called freed code: SIGSEGV, and the dialog stayed a black
+    window until the crashed Murmel was gone. A crash here ends the test run."""
+    import gc
+    import socket
+    monkeypatch.setattr(gui, "SHOW_SERVER", f"brepper-test-{time.monotonic_ns()}")
+    calls = []
+
+    def remote_command(command):
+        gc.collect()                       # what building the dialog sets off
+        calls.append(command)
+
+    monkeypatch.setattr(window, "remote_command", remote_command)
+    server = gui.listen_for_show(window)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:   # as Krake sends it
+        sock.connect(server.fullServerName())
+        sock.sendall(b"settings\n")
+        assert wait_for(lambda: calls, app)            # the command ran, the socket still open
+    from PyQt6.QtCore import QEvent
+    for _ in range(20):                                 # Qt sees the close; the connection goes
+        app.processEvents()
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+        time.sleep(0.01)
+    gc.collect()
+    assert calls == ["settings"]
+    server.close()
+
+
 def test_tray_start_and_minimize_keep_the_window_off_the_taskbar(window, app, monkeypatch):
     monkeypatch.setattr(window, "tray", types.SimpleNamespace(isVisible=lambda: True))
     assert gui.starts_in_tray(["gui.py", "--tray"], window)
