@@ -56,8 +56,11 @@ def _streams():
     """The playing streams: index -> (raw volume per channel, muted)."""
     out = {}
     for s in json.loads(_pactl("-f", "json", "list", "sink-inputs", out=True) or "[]"):
-        if str(s.get("properties", {}).get("application.process.id")) == str(os.getpid()):
+        props = s.get("properties", {})
+        if str(props.get("application.process.id")) == str(os.getpid()):
             continue                                    # not Murmel's own sounds
+        if str(props.get("node.name", "")).startswith("murmel."):
+            continue                                    # nor the copies the canceller takes out (echo.py, room.py)
         out[s["index"]] = ([int(c["value"]) for c in s["volume"].values()], bool(s["mute"]))
     return out
 

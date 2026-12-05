@@ -14,7 +14,7 @@ class FakePulse:
 
     def __call__(self, *args, out=False):
         if args[:3] == ("-f", "json", "list"):
-            return json.dumps([{"index": i, "mute": s["mute"], "properties": {},
+            return json.dumps([{"index": i, "mute": s["mute"], "properties": {"node.name": s.get("node", "x")},
                                 "volume": {f"ch{n}": {"value": v} for n, v in enumerate(s["volume"])}}
                                for i, s in self.streams.items()])
         cmd, index, *rest = args
@@ -284,3 +284,14 @@ def test_a_volume_changed_by_hand_on_the_speaker_is_kept(mass):
     mass.players["spiel"]["volume_level"] = 40
     done()
     assert mass.players["spiel"]["volume_level"] == 40
+
+
+def test_the_cancellers_copies_are_never_turned_down(pulse):
+    pulse.streams[11] = {"volume": [65536, 65536], "mute": False, "node": "murmel.room-copy"}
+    pulse.streams[12] = {"volume": [65536, 65536], "mute": False, "node": "murmel.pc-copy.out"}
+    duck.duck("lower")
+    duck.wait()
+    assert pulse.streams[11]["volume"] == [65536, 65536] and pulse.streams[12]["volume"] == [65536, 65536]
+    assert pulse.streams[7]["volume"] == [10000, 10000]
+    duck.restore()
+    duck.wait()
