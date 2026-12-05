@@ -175,7 +175,7 @@ class SettingsDialog(QDialog):
     _dl_done = pyqtSignal(bool, str)
     _rooms_loaded = pyqtSignal(object)  # [(player id, name)], or an error text
 
-    TAB_GENERAL, TAB_PRIVACY, TAB_ADVANCED = range(3)
+    TAB_GENERAL, TAB_SOUND, TAB_PRIVACY, TAB_ADVANCED = range(4)
 
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
@@ -183,12 +183,15 @@ class SettingsDialog(QDialog):
         self.setMinimumWidth(640)
         self.cfg = dict(cfg)
 
-        # Three pages: what everybody sets once (General), what is kept
-        # (Privacy) and the knobs only some people need (Advanced). Each
-        # section is a card with a form of its own (_card_form).
+        # Four pages: what everybody sets once (General), other sound while
+        # you dictate (Sound), what is kept (Privacy) and the knobs only some
+        # people need (Advanced). Each section is a card with a form of its
+        # own (_card_form).
         self._forms = []
         self._general_cards, self._privacy_cards, self._advanced_cards = [], [], []
+        self._sound_cards = []
         self._build_general_rows()
+        self._build_sound_rows()
         self._build_advanced_rows()
 
         buttons = QDialogButtonBox(
@@ -202,6 +205,7 @@ class SettingsDialog(QDialog):
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._scroll(self._build_general_page()), tr("General"))
+        self.tabs.addTab(self._scroll(self._build_sound_page()), tr("Sound"))
         self.tabs.addTab(self._scroll(self._build_privacy_page()), tr("Privacy"))
         self.tabs.addTab(self._scroll(self._build_advanced_page()), tr("Advanced"))
 
@@ -331,21 +335,6 @@ class SettingsDialog(QDialog):
         self.pill_box.setToolTip(tr("A small pill in the middle of the screen while you dictate:\n"
                                     "its bars follow your voice, then a light runs until the text is in."))
         self.form.addRow(tr("Indicator:"), self.pill_box)
-
-        self.duck_box = QComboBox()
-        self.duck_box.addItem(tr("Turn it down"), "lower")
-        self.duck_box.addItem(tr("Mute it"), "mute")
-        self.duck_box.addItem(tr("Leave it"), "off")
-        self.duck_box.setCurrentIndex(max(self.duck_box.findData(cfg.get("duck", "lower")), 0))
-        self.duck_box.setToolTip(tr("Music, videos and calls while you dictate. Each gets its\n"
-                                    "volume back when you let go; one you change meanwhile keeps yours."))
-        self.form.addRow(tr("Other sound:"), self.duck_box)
-        self.echo_box = QCheckBox(tr("Take the computer's own sound out of the microphone"))
-        self.echo_box.setChecked(bool(cfg.get("echo_cancel", False)))
-        self.echo_box.setToolTip(tr("Echo cancellation, for laptop speakers and the built-in microphone.\n"
-                                    "Speakerphones and headsets do this themselves. While loud sound plays\n"
-                                    "it can cut into your voice too: if words go missing, turn it off."))
-        self.form.addRow("", self.echo_box)
 
         # How the text gets into the window (also under the main window's last dictation).
         self.output_box = QComboBox()
@@ -535,29 +524,6 @@ class SettingsDialog(QDialog):
             "taps and shortcuts don't transcribe."
         ))
         f.addRow(tr("Min hold to send:"), self.threshold_box)
-        self.duck_delay_box = self._ms_box(core.DUCK_DELAY_MAX_MS, core.duck_delay(cfg))
-        self.duck_delay_box.setToolTip(tr(
-            "A held hotkey records at once, but lowers other sound only after it has\n"
-            "been down this long on its own. A shortcut with it (Alt+Tab) leaves the\n"
-            "sound as it is and is thrown away. 0 = at once. Keys that toggle always\n"
-            "lower the sound at once."
-        ))
-        f.addRow(tr("Wait before ducking:"), self.duck_delay_box)
-        down, up = core.duck_fade(cfg)
-        self.duck_fade_box = self._ms_box(core.DUCK_FADE_MAX_MS, down)
-        self.duck_fade_up_box = self._ms_box(core.DUCK_FADE_MAX_MS, up)
-        fade_tip = tr("Ducked sound glides down over the first time and back up after the\n"
-                      "take over the second, instead of jumping. 0 = at once. A take that\n"
-                      "ends while the sound is going down brings it back up from there.\n"
-                      "Muting is never faded.")
-        fades = QHBoxLayout()
-        for label, box in ((tr("down"), self.duck_fade_box), (tr("up"), self.duck_fade_up_box)):
-            box.setToolTip(fade_tip)
-            fades.addWidget(QLabel(label))
-            fades.addWidget(box)
-        fades.addStretch()
-        f.addRow(tr("Ducking fade:"), fades)
-
         # Single keys for the last dictation; the hotkey system knows no combos.
         self.paste_key_box = self._key_choice(cfg.get("paste_last_key", ""))
         self.paste_key_box.setToolTip(tr("Inserts the last dictation again where the cursor is.\n"
@@ -581,36 +547,6 @@ class SettingsDialog(QDialog):
             f.addRow(tr("Learn a word:") if i == 0 else tr("Also with:"), row)
             self.learn_key_boxes.append(box)
             self.learn_key_rows.append(row)
-
-        f = self.adv_form = self._card_form(tr("Music Assistant"), cards=self._advanced_cards)
-        self.ma_url_edit = QLineEdit(cfg.get("music_assistant_url", ""))
-        self.ma_url_edit.setPlaceholderText("http://192.168.1.10:8095")
-        self.ma_url_edit.setToolTip(tr("Speakers that play through Music Assistant are turned down\n"
-                                       "while you dictate as well, as \"Other sound\" says."))
-        f.addRow(tr("Address:"), self.ma_url_edit)
-        self.ma_token_edit = QLineEdit(cfg.get("music_assistant_token", ""))
-        self.ma_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.ma_token_edit.setToolTip(tr("A long-lived token: in Music Assistant, Settings → your profile."))
-        f.addRow(tr("Token:"), self.ma_token_edit)
-
-        # Each speaker its own mode; Murmel acts only on the room you are in (room.py).
-        f = self._card_form(tr("Rooms"), cards=self._advanced_cards)
-        self.room_form = f
-        f.addRow(self._note(tr("What Murmel does about a speaker that plays while you dictate in its room.\n"
-                               "Pick the room you are in here or in Krake's Murmel menu.")))
-        self.room_box = QComboBox()
-        self.room_box.addItem(tr("None"), "")
-        f.addRow(tr("You are in:"), self.room_box)
-        self.room_status = self._note("")
-        f.addRow(self.room_status)
-        self.room_mode_boxes = {}           # player id -> (name, its mode box, its "to" volume)
-        self._rooms_loaded.connect(self._fill_rooms)
-        self._fill_rooms([(pid, r.get("name") or pid) for pid, r in (cfg.get("rooms") or {}).items()])
-        if ma.configured():
-            self.room_status.setText(tr("Asking Music Assistant for its speakers…"))
-            threading.Thread(target=self._load_rooms, daemon=True).start()
-        else:
-            self.room_status.setText(tr("Set up Music Assistant above and save; its speakers show here."))
 
         f = self.adv_form = self._card_form(tr("Speech recognition"), cards=self._advanced_cards)
         self.local_threads_box = QSpinBox()
@@ -663,17 +599,123 @@ class SettingsDialog(QDialog):
         except RuntimeError:        # the dialog is gone
             pass
 
-    def _fill_rooms(self, found):
-        """A row per speaker with its mode; new ones start at Nothing."""
+    # ------------------------------------------------------------------ Sound
+    def _build_sound_rows(self):
+        """Other sound while you dictate: what goes for all of it, this
+        computer, and the rooms Music Assistant plays in."""
+        cfg = self.cfg
+        f = self._card_form(tr("While you dictate"), tr(
+            "For everything that is turned down: this computer and the room you are in."), self._sound_cards)
+        self.duck_delay_box = self._ms_box(core.DUCK_DELAY_MAX_MS, core.duck_delay(cfg))
+        self.duck_delay_box.setToolTip(tr(
+            "A held hotkey records at once, but lowers other sound only after it has\n"
+            "been down this long on its own. A shortcut with it (Alt+Tab) leaves the\n"
+            "sound as it is and is thrown away. 0 = at once. Keys that toggle always\n"
+            "lower the sound at once."
+        ))
+        f.addRow(tr("Wait before ducking:"), self.duck_delay_box)
+        down, up = core.duck_fade(cfg)
+        self.duck_fade_box = self._ms_box(core.DUCK_FADE_MAX_MS, down)
+        self.duck_fade_up_box = self._ms_box(core.DUCK_FADE_MAX_MS, up)
+        fade_tip = tr("Ducked sound glides down over the first time and back up after the\n"
+                      "take over the second, instead of jumping. 0 = at once. A take that\n"
+                      "ends while the sound is going down brings it back up from there.\n"
+                      "Muting is never faded.")
+        fades = QHBoxLayout()
+        for label, box in ((tr("down"), self.duck_fade_box), (tr("up"), self.duck_fade_up_box)):
+            box.setToolTip(fade_tip)
+            box.setPrefix(label + " ")
+            fades.addWidget(box, 1)
+        f.addRow(tr("Ducking fade:"), fades)
+
+        f = self.here_form = self._card_form(tr("This computer"), tr(
+            "Music, videos and calls that play here, Music Assistant players on this computer included."),
+            self._sound_cards)
+        self.duck_box = QComboBox()
+        self.duck_box.addItem(tr("Turn it down"), "lower")
+        self.duck_box.addItem(tr("Mute it"), "mute")
+        self.duck_box.addItem(tr("Leave it"), "off")
+        self.duck_box.setCurrentIndex(max(self.duck_box.findData(cfg.get("duck", "lower")), 0))
+        self.duck_box.setToolTip(tr("Music, videos and calls while you dictate. Each gets its\n"
+                                    "volume back when you let go; one you change meanwhile keeps yours."))
+        f.addRow(tr("Other sound:"), self.duck_box)
+        self.duck_to_box = QSpinBox()
+        self.duck_to_box.setRange(0, 100)
+        self.duck_to_box.setSuffix(" %")
+        self.duck_to_box.setValue(round(duck.lower_to(cfg) * 100))
+        self.duck_to_box.setToolTip(tr("The share of its own volume each program keeps while you dictate."))
+        self.duck_box.currentIndexChanged.connect(
+            lambda _=0: self.duck_to_box.setEnabled(self.duck_box.currentData() == "lower"))
+        self.duck_to_box.setEnabled(self.duck_box.currentData() == "lower")
+        f.addRow(tr("Turn down to:"), self.duck_to_box)
+        self.echo_box = QCheckBox(tr("Take the computer's own sound out of the microphone"))
+        self.echo_box.setChecked(bool(cfg.get("echo_cancel", False)))
+        self.echo_box.setToolTip(tr("Echo cancellation, for laptop speakers and the built-in microphone.\n"
+                                    "Speakerphones and headsets do this themselves. While loud sound plays\n"
+                                    "it can cut into your voice too: if words go missing, turn it off."))
+        f.addRow("", self.echo_box)
+        self.here_note = self._note(tr("Music Assistant players on this computer:"))
+        f.addRow(self.here_note)
+
+        f = self._card_form(tr("Rooms (Music Assistant)"), tr(
+            "Speakers elsewhere in the room are heard by the microphone too. Murmel acts only on\n"
+            "the room you are in, and only while it plays. Pick it here or in Krake's Murmel menu."),
+            self._sound_cards)
+        self.room_form = f
+        self.ma_url_edit = QLineEdit(cfg.get("music_assistant_url", ""))
+        self.ma_url_edit.setPlaceholderText("http://192.168.1.10:8095")
+        self.ma_url_edit.setToolTip(tr("The Music Assistant server whose speakers are your rooms."))
+        f.addRow(tr("Address:"), self.ma_url_edit)
+        self.ma_token_edit = QLineEdit(cfg.get("music_assistant_token", ""))
+        self.ma_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ma_token_edit.setToolTip(tr("A long-lived token: in Music Assistant, Settings → your profile."))
+        f.addRow(tr("Token:"), self.ma_token_edit)
+        self.room_box = QComboBox()
+        f.addRow(tr("You are in:"), self.room_box)
+        self.room_status = self._note("")
+        f.addRow(self.room_status)
+
+        # Every player Music Assistant has is a room or plays on this computer
+        # ("players_here"); each has a row in both cards, one of them shown.
+        self._players = {}                  # player id -> {"name", "here"}
+        self.room_mode_boxes = {}           # player id -> (name, its mode box, its "to" volume)
+        self.room_rows = {}                 # player id -> its row under Rooms
+        self.here_rows = {}                 # player id -> its row under This computer
+        self._rooms_loaded.connect(self._fill_rooms)
+        known = [(pid, r.get("name") or pid, False) for pid, r in (cfg.get("rooms") or {}).items()]
+        known += [(pid, p.get("name") or pid, bool(p.get("here")))
+                  for pid, p in (cfg.get("players_here") or {}).items()]
+        self._fill_rooms(known, status=False)
+        if ma.configured():
+            self.room_status.setText(tr("Asking Music Assistant for its speakers…"))
+            threading.Thread(target=self._load_rooms, daemon=True).start()
+        else:
+            self.room_status.setText(tr("Set up Music Assistant above and save; its speakers show here."))
+        self.room_status.setVisible(True)
+
+    def _build_sound_page(self):
+        page, v = self._page(self._sound_cards)
+        v.addStretch()
+        return page
+
+    def _fill_rooms(self, found, status=True):
+        """A row per player, as a room (its mode, new ones at Nothing) or
+        under This computer. A player put in either place by hand stays there;
+        a new one goes where room.rooms() found it."""
         if isinstance(found, str):
             self.room_status.setText(found)
             return
-        self.room_status.setText("" if found else tr("Music Assistant has no speakers."))
+        if status:
+            self.room_status.setText("" if found else tr("Music Assistant has no speakers."))
         self.room_status.setVisible(bool(self.room_status.text()))
         modes = self.cfg.get("rooms") or {}
-        for pid, name in found:
-            if pid in self.room_mode_boxes:
+        decided = self.cfg.get("players_here") or {}
+        for pid, name, here in found:
+            if pid in self._players:
                 continue
+            if pid in decided:
+                here = bool(decided[pid].get("here"))
+            self._players[pid] = {"name": name, "here": here}
             mine = modes.get(pid) or {}
             box = QComboBox()
             box.addItem(tr("Nothing"), "off")
@@ -692,15 +734,51 @@ class SettingsDialog(QDialog):
             to.setToolTip(tr("Music Assistant volume (0–100). A room that plays quieter is left as it is."))
             box.currentIndexChanged.connect(lambda _=0, b=box, t=to: t.setEnabled(b.currentData() != "off"))
             to.setEnabled(box.currentData() != "off")
+            to_here = QPushButton(tr("On this computer"))
+            to_here.setToolTip(tr("It plays on this computer (a web player in the browser, for one):\n"
+                                  "its sound is turned down with this computer's, not as a room."))
+            to_here.clicked.connect(lambda _=False, p=pid: self._move_player(p, True))
             line = QWidget()
             h = QHBoxLayout(line)
             h.setContentsMargins(0, 0, 0, 0)
             h.addWidget(box, 1)
             h.addWidget(to)
+            h.addWidget(to_here)
             self.room_form.addRow(name + ":", line)
             self.room_mode_boxes[pid] = (name, box, to)
-            self.room_box.addItem(name, pid)
-        self.room_box.setCurrentIndex(max(self.room_box.findData(self.cfg.get("room") or ""), 0))
+            self.room_rows[pid] = line
+
+            back = QPushButton(tr("A room"))
+            back.setToolTip(tr("It plays elsewhere: list it under Rooms."))
+            back.clicked.connect(lambda _=False, p=pid: self._move_player(p, False))
+            line = QWidget()
+            h = QHBoxLayout(line)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.addWidget(QLabel(name), 1)
+            h.addWidget(back)
+            self.here_form.addRow("", line)
+            self.here_rows[pid] = line
+        self._show_players()
+
+    def _move_player(self, pid, here):
+        self._players[pid]["here"] = here
+        self._show_players()
+
+    def _show_players(self):
+        """Each player in its card, and the rooms to pick the one you are in from."""
+        for pid, p in self._players.items():
+            self._show(self.room_rows[pid], not p["here"])
+            self._show(self.here_rows[pid], p["here"])
+        self._show(self.here_note, any(p["here"] for p in self._players.values()))
+        current = self.room_box.currentData() if self.room_box.count() else (self.cfg.get("room") or "")
+        self.room_box.blockSignals(True)
+        self.room_box.clear()
+        self.room_box.addItem(tr("None"), "")
+        for pid, p in self._players.items():
+            if not p["here"]:
+                self.room_box.addItem(p["name"], pid)
+        self.room_box.setCurrentIndex(max(self.room_box.findData(current), 0))
+        self.room_box.blockSignals(False)
 
     def _with_mode(self, key_box):
         """The hotkey field with its own choice next to it: hold or toggle."""
@@ -929,9 +1007,12 @@ class SettingsDialog(QDialog):
             "output_method":         self.output_box.currentData(),
             "trailing_space":        self.space_box.isChecked(),
             "duck":                  self.duck_box.currentData(),
+            "duck_to":               int(self.duck_to_box.value()),
             "echo_cancel":           self.echo_box.isChecked(),
             "rooms":                 {pid: {"name": name, "mode": box.currentData(), "to": to.value()}
-                                      for pid, (name, box, to) in self.room_mode_boxes.items()},
+                                      for pid, (name, box, to) in self.room_mode_boxes.items()
+                                      if not self._players[pid]["here"]},
+            "players_here":          {pid: dict(p) for pid, p in self._players.items()},
             "room":                  self.room_box.currentData(),
             "music_assistant_url":   self.ma_url_edit.text().strip(),
             "music_assistant_token": self.ma_token_edit.text().strip(),

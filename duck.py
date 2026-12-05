@@ -20,6 +20,7 @@ All calls run on one worker thread, in order: pressing the key never waits for
 them, and a restore always comes after its duck.
 """
 import json
+import math
 import os
 import subprocess
 import threading
@@ -32,7 +33,7 @@ import ma
 import room
 
 MODES = ("off", "lower", "mute")
-LOWER_TO = 0.2          # "lower": a fifth of each one's own volume
+LOWER_TO = 0.2          # "lower": a fifth of each one's own volume, unless duck_to says otherwise
 STATE = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "murmel-ducked.json"
 
 _worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="duck")
@@ -78,6 +79,17 @@ def _streams():
     return out
 
 
+def lower_to(cfg) -> float:
+    """"lower": the share of its own volume each stream keeps (duck_to, in %)."""
+    try:
+        pct = float(cfg.get("duck_to", LOWER_TO * 100))
+    except (TypeError, ValueError):
+        pct = LOWER_TO * 100
+    if math.isnan(pct):
+        pct = LOWER_TO * 100
+    return min(max(pct, 0.0), 100.0) / 100.0
+
+
 def _set_volume(index, raw):
     _pactl("set-sink-input-volume", str(index), *map(str, raw))
 
@@ -92,7 +104,7 @@ def _duck_local(mode):
                 _saved[f"pa:{index}"] = {"mute": True}
         else:
             _saved[f"pa:{index}"] = {"volume": volume, "set": volume}
-            fades.append((f"pa:{index}", volume, [int(v * LOWER_TO) for v in volume]))
+            fades.append((f"pa:{index}", volume, [int(v * lower_to(_cfg)) for v in volume]))
     return fades
 
 

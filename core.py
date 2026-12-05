@@ -190,6 +190,7 @@ DEFAULT_CONFIG = {
     "trailing_space":        True,  # a space after each dictation, so the next one does not stick to it
     "pill":                  "bottom",  # the animated pill while dictating: bottom | top | off
     "duck":                  "lower",   # other sound while dictating: off | lower | mute (duck.py)
+    "duck_to":               20,    # "lower": the % of its own volume each stream on this computer keeps
     "echo_cancel":           False,     # take the computer's own sound out of the mic (echo.py)
     # Music Assistant: its players are ducked too (duck.py). Empty: not used.
     "music_assistant_url":   "",
@@ -197,6 +198,9 @@ DEFAULT_CONFIG = {
     # Per speaker (player id): {"name", "mode": off | duck | cancel}; "room"
     # is the one you are in, the only one Murmel acts on (room.py).
     "rooms":                 {},
+    # Music Assistant players that play on this computer, not rooms:
+    # {player id: {"name": ..., "here": bool}}, as found or set in Settings.
+    "players_here":          {},
     "room":                  "",
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
     "ui_language":           "auto",   # auto (system) | en | de

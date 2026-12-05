@@ -36,12 +36,18 @@ Windows and macOS). What it changes:
   shows what is kept (the text history, recordings of learned words if you want them), where, and
   for how long, with Off and Delete now for each.
 - **Other sound out of the way.** While you dictate, music, videos and calls on this computer are
-  turned down or muted and get their volume back afterwards; one you change meanwhile keeps your
-  change. Optionally the computer's own sound is also taken out of the microphone (PipeWire's
+  turned down (to 20 % of their volume by default) or muted and get their volume back afterwards;
+  one you change meanwhile keeps your change. Everything about sound is on its own page,
+  *Settings → Sound*, in three parts: *While you dictate* (the wait and the fades, for all of it),
+  *This computer* and *Rooms (Music Assistant)*. Optionally the computer's own sound is also taken out of the microphone (PipeWire's
   WebRTC echo canceller, run by Murmel; your sound is not rerouted).
 - **Rooms.** Speakers that play through [Music Assistant](https://music-assistant.io) are heard by
   the microphone too. Each gets its own mode, and Murmel acts only on the room you are in (picked in
-  Settings or in Krake's menu), only while it plays:
+  Settings or in Krake's menu), only while it plays. A Music Assistant player that plays on this
+  computer, such as a web player in the browser, is no room: it is listed under *This computer*
+  and turned down with this computer's sound. Murmel finds it by its MAC or IP address or by this
+  computer's name in its name; a web player shows none of these and is moved there with *On this
+  computer*.
   - *Turn down*: to a volume of its own while you dictate, if it plays louder.
   - *Cancel out*: Murmel joins a silent Sendspin player of its own into the room's group, so it
     gets the same sound at the same moment as the speaker, and the echo canceller subtracts it
@@ -67,10 +73,10 @@ Windows and macOS). What it changes:
 
 Recording starts the moment the hotkey goes down (with 0.5 s from just before). Other sound is
 turned down only once a held hotkey has been down alone for a moment (`duck_delay_ms`, 200 ms by
-default, 0 = at once; *Settings → Advanced → Wait before ducking*), so a shortcut with it, such as
+default, 0 = at once; *Settings → Sound → Wait before ducking*), so a shortcut with it, such as
 Alt+Tab or Alt+Shift, never touches the sound; its take is thrown away. Keys set to *Toggle* turn
 the sound down at once. The sound then glides down rather than jumping (`duck_fade_ms`, 300 ms)
-and back up after the take (`duck_fade_up_ms`, 500 ms; *Settings → Advanced → Ducking fade*,
+and back up after the take (`duck_fade_up_ms`, 500 ms; *Settings → Sound → Ducking fade*,
 0 = at once); a take that ends while it is still going down brings it back up from there. Both
 apply to this computer's streams and to the room you are in alike; muting is not faded. These
 values can also be changed by hand in `config.json` (an older `hold_delay_ms` is taken over);
@@ -97,7 +103,7 @@ python3 gui.py          # or: systemctl --user start murmel (under Krake)
 ```
 
 Settings live in `~/.config/dictate/config.json`, the log in `~/.local/state/dictate/dictate.log`.
-Rooms need a Music Assistant address and token (*Settings → Advanced*) and, to cancel a room out,
+Rooms need a Music Assistant address and token (*Settings → Sound*) and, to cancel a room out,
 the [Sendspin CLI](https://github.com/Sendspin-Protocol/sendspin) (`sendspin`) on the PATH.
 Tests: `python3 -m pytest tests`.
 

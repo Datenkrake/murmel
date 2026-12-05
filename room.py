@@ -2,7 +2,10 @@
 
 Each speaker has its own mode and volume N in the settings ("rooms"); one of
 them is the room you are in ("room", picked in Settings or in Krake's Murmel
-menu). Murmel acts on that room only, and only while it plays:
+menu). Murmel acts on that room only, and only while it plays. A player that
+plays on this computer (a web player in the browser, a Sendspin daemon here)
+is no room: its sound is this computer's, which "Other sound" turns down
+("players_here", rooms() finds most of them):
 
 - "off": nothing.
 - "duck": if the room is louder than N, it is turned down to N during a take.
@@ -24,6 +27,7 @@ goes down by the same share: the canceller then sees no change to adjust to.
 Everything here that talks to Music Assistant runs on duck.py's threads, one
 call at a time: before_take on its planner while the worker waits for it.
 """
+import json
 import os
 import socket
 import subprocess
@@ -48,8 +52,11 @@ _last_take = 0.0
 
 
 def selected(cfg):
-    """The room you are in and its mode: (player id, mode); ("", "off") for none."""
+    """The room you are in and its mode: (player id, mode); ("", "off") for none.
+    A player on this computer is no room: its sound is this computer's."""
     pid = cfg.get("room") or ""
+    if plays_here(cfg, pid):
+        return "", "off"
     mode = ((cfg.get("rooms") or {}).get(pid) or {}).get("mode", "off") if pid else "off"
     return pid, (mode if mode in MODES else "off")
 
@@ -169,11 +176,50 @@ def maybe_leave(force=False):
         core.log.info("left the room's group")
 
 
+def plays_here(cfg, pid) -> bool:
+    """Whether a player was put under "This computer" in the settings."""
+    return bool(((cfg.get("players_here") or {}).get(pid) or {}).get("here"))
+
+
+def local_addresses():
+    """This computer's MAC and IP addresses, lower case; empty when `ip` fails."""
+    try:
+        out = subprocess.run(["ip", "-j", "addr"], check=False, capture_output=True, text=True, timeout=3).stdout
+        links = json.loads(out or "[]")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return set()
+    found = set()
+    for link in links:
+        mac = (link.get("address") or "").lower()
+        if mac and mac != "00:00:00:00:00:00":
+            found.add(mac)
+        for a in link.get("addr_info") or []:
+            if a.get("local") and a["local"] not in ("127.0.0.1", "::1"):
+                found.add(a["local"].lower())
+    return found
+
+
+def on_this_computer(p, addresses, host=None) -> bool:
+    """A player that plays on this computer: its MAC or IP address is one of
+    ours, or its name holds this computer's name. Web players in a browser
+    show none of these: they are put under "This computer" by hand."""
+    ids = (p.get("device_info") or {}).get("identifiers") or {}
+    for key in ("mac_address", "ip_address"):
+        if str(ids.get(key) or "").lower() in addresses:
+            return True
+    host = (host or socket.gethostname()).lower()
+    names = f'{p.get("name") or ""} {p.get("display_name") or ""}'.lower()
+    return bool(host) and host in names
+
+
 def rooms():
-    """The speakers Music Assistant knows: [(player id, name)], without Murmel's own."""
+    """The speakers Music Assistant knows, without Murmel's own:
+    [(player id, name, whether it plays on this computer)]."""
+    addresses = local_addresses()
     out = []
     for p in ma.call("players/all"):
         if p.get("name") == NAME or p.get("type") == "group" or not p.get("enabled", True):
             continue
-        out.append((p["player_id"], p.get("display_name") or p.get("name") or p["player_id"]))
+        out.append((p["player_id"], p.get("display_name") or p.get("name") or p["player_id"],
+                    on_this_computer(p, addresses)))
     return sorted(out, key=lambda r: r[1].lower())

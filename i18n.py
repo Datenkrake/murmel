@@ -241,13 +241,32 @@ DE = {
     "Turn it down": "Leiser stellen",
     "Mute it": "Stummschalten",
     "Leave it": "Nicht ändern",
-    "Music Assistant": "Music Assistant",
-    "Rooms": "Räume",
+    "Sound": "Ton",
+    "While you dictate": "Während du diktierst",
+    "For everything that is turned down: this computer and the room you are in.":
+        "Für alles, was leiser gestellt wird: diesen Computer und den Raum, in dem du bist.",
+    "This computer": "Dieser Computer",
+    "Music, videos and calls that play here, Music Assistant players on this computer included.":
+        "Musik, Videos und Anrufe, die hier spielen, auch Music-Assistant-Player auf diesem Computer.",
+    "Turn down to:": "Leiser stellen auf:",
+    "The share of its own volume each program keeps while you dictate.":
+        "Der Anteil seiner eigenen Lautstärke, den jedes Programm behält, während du diktierst.",
+    "Music Assistant players on this computer:": "Music-Assistant-Player auf diesem Computer:",
+    "Rooms (Music Assistant)": "Räume (Music Assistant)",
+    "Speakers elsewhere in the room are heard by the microphone too. Murmel acts only on\n"
+    "the room you are in, and only while it plays. Pick it here or in Krake's Murmel menu.":
+        "Lautsprecher anderswo im Raum hört das Mikrofon auch. Murmel kümmert sich nur um den Raum,\n"
+        "in dem du bist, und nur, solange er spielt. Wähle ihn hier oder in Krakes Murmel-Menü.",
+    "The Music Assistant server whose speakers are your rooms.":
+        "Der Music-Assistant-Server, dessen Lautsprecher deine Räume sind.",
+    "On this computer": "Auf diesem Computer",
+    "It plays on this computer (a web player in the browser, for one):\n"
+    "its sound is turned down with this computer's, not as a room.":
+        "Er spielt auf diesem Computer (etwa ein Web-Player im Browser):\n"
+        "sein Ton wird mit dem dieses Computers leiser gestellt, nicht als Raum.",
+    "A room": "Ein Raum",
+    "It plays elsewhere: list it under Rooms.": "Er spielt anderswo: unter Räume aufführen.",
     "Close the window. Murmel keeps listening for its key.": "Fenster schließen. Murmel hört weiter auf seine Taste.",
-    "What Murmel does about a speaker that plays while you dictate in its room.\n"
-    "Pick the room you are in here or in Krake's Murmel menu.":
-        "Was Murmel mit einem Lautsprecher macht, der spielt, während du in seinem Raum diktierst.\n"
-        "Den Raum, in dem du bist, wählst du hier oder in Krakes Murmel-Menü.",
     "You are in:": "Du bist in:",
     "Asking Music Assistant for its speakers…": "Frage Music Assistant nach seinen Lautsprechern …",
     "Set up Music Assistant above and save; its speakers show here.":
@@ -271,10 +290,6 @@ DE = {
         "Lautstärke in Music Assistant (0–100). Ein Raum, der leiser spielt, bleibt, wie er ist.",
     "Address:": "Adresse:",
     "Token:": "Token:",
-    "Speakers that play through Music Assistant are turned down\n"
-    "while you dictate as well, as \"Other sound\" says.":
-        "Lautsprecher, die über Music Assistant spielen, werden beim Diktieren\n"
-        "ebenfalls leiser gestellt, wie es „Anderer Ton“ sagt.",
     "A long-lived token: in Music Assistant, Settings → your profile.":
         "Ein langlebiges Token: in Music Assistant unter Einstellungen → dein Profil.",
     "Take the computer's own sound out of the microphone": "Den eigenen Ton des Computers aus dem Mikrofon herausrechnen",

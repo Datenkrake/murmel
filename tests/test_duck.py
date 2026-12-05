@@ -154,6 +154,7 @@ def mass(monkeypatch, pulse):
     monkeypatch.setattr(room, "_my_id", None)
     monkeypatch.setattr(room, "_linked", None)
     monkeypatch.setattr(room, "player_running", lambda: True)
+    monkeypatch.setattr(room, "local_addresses", lambda: {"04:e8:b9:67:e2:f1", "192.168.4.187"})
     yield fake
     duck.configure({})
 
@@ -242,7 +243,7 @@ def test_the_group_is_left_after_a_while_without_a_take(mass, monkeypatch):
 def test_the_rooms_list_leaves_out_murmels_own_player(mass):
     import room
     in_room("off")
-    assert room.rooms() == [("spiel", "Spielzimmer"), ("wohn", "Wohnzimmer")]
+    assert room.rooms() == [("spiel", "Spielzimmer", False), ("wohn", "Wohnzimmer", False)]
 
 
 def test_music_assistant_away_still_ducks_this_computer(monkeypatch, pulse):
@@ -461,3 +462,63 @@ def test_a_slow_music_assistant_does_not_hold_up_this_computers_sound(mass, puls
     assert mass.players["spiel"]["volume_level"] == 12
     duck.restore()
     duck.wait()
+
+
+# --- this computer: how far down, and players that play here ------------------------
+
+def test_turn_down_to_is_the_share_each_stream_keeps(pulse):
+    duck.configure({"duck_to": 50})
+    try:
+        duck.duck("lower")
+        duck.wait()
+        assert pulse.streams[7]["volume"] == [25000, 25000]
+        duck.restore()
+        duck.wait()
+        assert pulse.streams[7]["volume"] == [50000, 50000]
+    finally:
+        duck.configure({})
+
+
+def test_turn_down_to_within_bounds():
+    assert duck.lower_to({}) == duck.LOWER_TO
+    assert duck.lower_to({"duck_to": 0}) == 0 and duck.lower_to({"duck_to": 250}) == 1
+    assert duck.lower_to({"duck_to": "35"}) == 0.35 and duck.lower_to({"duck_to": "half"}) == duck.LOWER_TO
+
+
+def test_players_on_this_computer_are_found_by_address_or_name(mass):
+    import room
+    mass.players["web"] = dict(speaker("web", "seba's Linux (Chrome)"))
+    mass.players["daemon"] = dict(speaker("daemon", "Sendspin"),
+                                  device_info={"identifiers": {"mac_address": "04:E8:B9:67:E2:F1"}})
+    mass.players["tv"] = dict(speaker("tv", "TV"), device_info={"identifiers": {"ip_address": "192.168.4.187"}})
+    mass.players["box"] = dict(speaker("box", "Box"), device_info={"identifiers": {"ip_address": "192.168.1.9"}})
+    mass.players["named"] = dict(speaker("named", "Musik auf myhost"))
+    in_room("off")
+    found = {pid: here for pid, _, here in room.rooms()}
+    assert found["daemon"] and found["tv"] and not found["box"] and not found["spiel"]
+    assert not found["web"]                     # a browser shows nothing of this computer: by hand
+    assert room.on_this_computer(mass.players["named"], set(), host="MyHost")
+
+
+def test_local_addresses_from_ip(monkeypatch):
+    import room
+    out = json.dumps([
+        {"ifname": "lo", "address": "00:00:00:00:00:00", "addr_info": [{"local": "127.0.0.1"}]},
+        {"ifname": "wlan0", "address": "04:E8:B9:67:E2:F1",
+         "addr_info": [{"local": "192.168.4.187"}, {"local": "fe80::1"}]}])
+    monkeypatch.setattr(room.subprocess, "run", lambda *a, **kw: type("R", (), {"stdout": out})())
+    assert room.local_addresses() == {"04:e8:b9:67:e2:f1", "192.168.4.187", "fe80::1"}
+
+    def fails(*a, **kw):
+        raise FileNotFoundError("ip")
+    monkeypatch.setattr(room.subprocess, "run", fails)
+    assert room.local_addresses() == set()
+
+
+def test_a_player_on_this_computer_is_never_the_room(mass):
+    import room
+    cfg = {"room": "spiel", "rooms": {"spiel": {"mode": "duck"}},
+           "players_here": {"spiel": {"name": "Spielzimmer", "here": True}}}
+    assert room.selected(cfg) == ("", "off")
+    cfg["players_here"]["spiel"]["here"] = False
+    assert room.selected(cfg) == ("spiel", "duck")

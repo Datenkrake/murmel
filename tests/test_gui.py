@@ -241,13 +241,58 @@ def test_each_room_has_its_mode_and_one_is_where_you_are(app):
     assert {pid: (box.currentData(), to.value()) for pid, (_, box, to) in rows.items()} == \
         {"spiel": ("both", 14), "wohn": ("off", 12)}
     assert rows["spiel"][2].isEnabled() and not rows["wohn"][2].isEnabled()     # nothing to turn down to
-    dlg._fill_rooms([("spiel", "Spielzimmer"), ("bad", "Bad")])        # what Music Assistant has now
+    dlg._fill_rooms([("spiel", "Spielzimmer", False), ("bad", "Bad", False)])   # what Music Assistant has now
     rows["bad"][1].setCurrentIndex(rows["bad"][1].findData("duck"))
     rows["bad"][2].setValue(20)
     dlg.room_box.setCurrentIndex(dlg.room_box.findData("bad"))
     v = dlg.values()
     assert v["room"] == "bad" and v["rooms"]["bad"] == {"name": "Bad", "mode": "duck", "to": 20}
     assert v["rooms"]["spiel"] == {"name": "Spielzimmer", "mode": "both", "to": 14}
+
+
+def test_the_sound_tab_has_this_computer_and_the_rooms_apart(app):
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG))
+    assert dlg.tabs.tabText(gui.SettingsDialog.TAB_SOUND) == "Sound"
+    page = dlg.tabs.widget(gui.SettingsDialog.TAB_SOUND).widget()
+    for w in (dlg.duck_delay_box, dlg.duck_fade_box, dlg.duck_box, dlg.duck_to_box, dlg.echo_box,
+              dlg.ma_url_edit, dlg.room_box):
+        assert page.isAncestorOf(w)
+    titles = [c.findChild(gui.QLabel).text() for c in dlg._sound_cards]
+    assert titles[:3] == ["While you dictate", "This computer", "Rooms (Music Assistant)"]
+
+
+def test_turn_down_to_is_saved_and_only_for_turning_down(app):
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, duck="lower", duck_to=35))
+    assert dlg.values()["duck_to"] == 35 and dlg.duck_to_box.isEnabled()
+    dlg.duck_to_box.setValue(10)
+    dlg.duck_box.setCurrentIndex(dlg.duck_box.findData("off"))
+    assert not dlg.duck_to_box.isEnabled() and dlg.values()["duck_to"] == 10
+
+
+def test_players_on_this_computer_are_listed_apart_from_the_rooms(app):
+    cfg = dict(core.DEFAULT_CONFIG, room="web",
+               rooms={"spiel": {"name": "Spielzimmer", "mode": "both", "to": 14},
+                      "web": {"name": "seba's Linux (Chrome)", "mode": "off"}})
+    dlg = gui.SettingsDialog(cfg)
+    dlg._fill_rooms([("spiel", "Spielzimmer", False), ("web", "seba's Linux (Chrome)", False),
+                     ("daemon", "Sendspin here", True)])          # found by its address
+    rooms = [dlg.room_box.itemData(i) for i in range(dlg.room_box.count())]
+    assert rooms == ["", "spiel", "web"] and dlg.room_box.currentData() == "web"
+    assert dlg.room_rows["daemon"].isHidden() and not dlg.here_rows["daemon"].isHidden()
+    dlg._move_player("web", True)                                   # by hand: a web player here
+    assert dlg.room_rows["web"].isHidden() and not dlg.here_rows["web"].isHidden()
+    assert [dlg.room_box.itemData(i) for i in range(dlg.room_box.count())] == ["", "spiel"]
+    assert dlg.room_box.currentData() == ""                         # it was the room: none now
+    v = dlg.values()
+    assert set(v["rooms"]) == {"spiel"} and v["room"] == ""
+    assert {pid: p["here"] for pid, p in v["players_here"].items()} == \
+        {"spiel": False, "web": True, "daemon": True}
+    # Opened again: the hand choices stay, whatever is found.
+    again = gui.SettingsDialog(dict(cfg, **v))
+    again._fill_rooms([("spiel", "Spielzimmer", True), ("web", "seba's Linux (Chrome)", False)])
+    assert again._players["spiel"]["here"] is False and again._players["web"]["here"] is True
+    again._move_player("daemon", False)                              # back to the rooms
+    assert "daemon" in again.values()["rooms"]
 
 
 def test_krake_picks_the_room(window):
