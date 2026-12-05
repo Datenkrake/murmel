@@ -22,7 +22,8 @@ Windows and macOS). What it changes:
 - **Hold or toggle per hotkey.** Up to five hotkeys, each set to *Hold* (speak while the key is
   down) or *Toggle* (tap to start, tap again to insert). Caps Lock toggles unless set otherwise,
   and its light follows the recording.
-- **Teach it words.** Dictate a name or a short phrase with the *Learn a word* key: a window shows
+- **Teach it words.** Dictate a name or a short phrase with a *Learn a word* key (up to three, for
+  keyboards with different keys): a window shows
   what Murmel heard, all selected. Type the right spelling over it and press Enter. Then say it
   again with the same key, as often as you like, mumbled too: each try shows how it was heard and
   whether preferring the word would have fixed it. Enter learns it: every misheard spelling becomes
@@ -31,6 +32,21 @@ Windows and macOS). What it changes:
 - **Private by default.** Recordings of your dictations are never stored; *Settings → Privacy*
   shows what is kept (the text history, recordings of learned words if you want them), where, and
   for how long, with Off and Delete now for each.
+- **Other sound out of the way.** While you dictate, music, videos and calls on this computer are
+  turned down or muted and get their volume back afterwards; one you change meanwhile keeps your
+  change. Optionally the computer's own sound is also taken out of the microphone (PipeWire's
+  WebRTC echo canceller, run by Murmel; your sound is not rerouted).
+- **Rooms.** Speakers that play through [Music Assistant](https://music-assistant.io) are heard by
+  the microphone too. Each gets its own mode, and Murmel acts only on the room you are in (picked in
+  Settings or in Krake's menu), only while it plays:
+  - *Turn down*: to a volume of its own while you dictate, if it plays louder.
+  - *Cancel out*: Murmel joins a silent Sendspin player of its own into the room's group, so it
+    gets the same sound at the same moment as the speaker, and the echo canceller subtracts it
+    from the microphone. Joining takes about two seconds, on the first take while the room plays;
+    Murmel leaves the group after ten minutes without dictating.
+  - *Turn down + cancel* (recommended): both. In tests the canceller removed a talking podcast
+    completely while the speaker was quiet, even at a high volume, but over a loud room it clipped
+    the voice; turned down first, it never has to.
 - **A pill while you dictate.** A small milk-glass pill above the panel in the middle of the
   screen: thin dark waves rise with your voice, after you let go one pulse runs across until the
   text is in, then it fades. It never takes the focus. *Settings → Indicator*: bottom, top or off.
@@ -38,7 +54,7 @@ Windows and macOS). What it changes:
   is part of the recording, so a sleeping USB microphone no longer cuts off the start.
 - **Light.** One process with two speech models, about 1.8 GB of memory.
 - **A Krake app.** Started with `--krake` (as `murmel.service`), it shows no tray icon of its own;
-  Krake's menu sends *show*, *paste-last*, *copy-last* and *history* through a local socket.
+  Krake's menu sends *show*, *paste-last*, *copy-last*, *history* and *room* through a local socket.
 
 ## How it works
 
@@ -67,6 +83,8 @@ python3 gui.py          # or: systemctl --user start murmel (under Krake)
 ```
 
 Settings live in `~/.config/dictate/config.json`, the log in `~/.local/state/dictate/dictate.log`.
+Rooms need a Music Assistant address and token (*Settings → Advanced*) and, to cancel a room out,
+the [Sendspin CLI](https://github.com/Sendspin-Protocol/sendspin) (`sendspin`) on the PATH.
 Tests: `python3 -m pytest tests`.
 
 ## Thanks
