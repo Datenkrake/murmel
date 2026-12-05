@@ -226,6 +226,30 @@ def test_sound_settings_are_saved(app):
     assert (dlg.values()["duck"], dlg.values()["echo_cancel"]) == ("mute", True)
 
 
+def test_each_room_has_its_mode_and_one_is_where_you_are(app):
+    cfg = dict(core.DEFAULT_CONFIG, room="spiel",
+               rooms={"spiel": {"name": "Spielzimmer", "mode": "cancel"}, "wohn": {"name": "Wohnzimmer", "mode": "off"}})
+    dlg = gui.SettingsDialog(cfg)
+    assert dlg.room_box.currentData() == "spiel"
+    assert {pid: box.currentData() for pid, (_, box) in dlg.room_mode_boxes.items()} == {"spiel": "cancel", "wohn": "off"}
+    dlg._fill_rooms([("spiel", "Spielzimmer"), ("bad", "Bad")])        # what Music Assistant has now
+    dlg.room_mode_boxes["bad"][1].setCurrentIndex(1)
+    dlg.room_box.setCurrentIndex(dlg.room_box.findData("bad"))
+    v = dlg.values()
+    assert v["room"] == "bad" and v["rooms"]["bad"] == {"name": "Bad", "mode": "duck"}
+    assert v["rooms"]["spiel"]["mode"] == "cancel"
+
+
+def test_krake_picks_the_room(window):
+    saved = []
+    window.cfg.update(rooms={"spiel": {"name": "Spielzimmer", "mode": "duck"}})
+    gui.core.save_config = lambda c: saved.append(dict(c))
+    window.remote_command("room spiel")
+    assert window.cfg["room"] == "spiel" and saved[-1]["room"] == "spiel"
+    window.remote_command("room")                                    # none
+    assert window.cfg["room"] == ""
+
+
 def test_each_hotkey_holds_or_toggles_on_its_own(app):
     cfg = dict(core.DEFAULT_CONFIG, key="alt", extra_keys=["mic_key", "caps_lock"], mode="ptt",
                key_modes={"mic_key": "toggle"})

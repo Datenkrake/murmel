@@ -27,6 +27,8 @@ import duck
 import echo
 import history
 import i18n
+import ma
+import room
 import theme
 from i18n import tr
 
@@ -170,6 +172,7 @@ class SettingsDialog(QDialog):
     _dl_status = pyqtSignal(str)
     _dl_fraction = pyqtSignal(object)   # 0..1, or None while the total is unknown
     _dl_done = pyqtSignal(bool, str)
+    _rooms_loaded = pyqtSignal(object)  # [(player id, name)], or an error text
 
     TAB_GENERAL, TAB_PRIVACY, TAB_ADVANCED = range(3)
 
@@ -551,6 +554,25 @@ class SettingsDialog(QDialog):
         self.ma_token_edit.setToolTip(tr("A long-lived token: in Music Assistant, Settings → your profile."))
         f.addRow(tr("Token:"), self.ma_token_edit)
 
+        # Each speaker its own mode; Murmel acts only on the room you are in (room.py).
+        f = self._card_form(tr("Rooms"), cards=self._advanced_cards)
+        self.room_form = f
+        f.addRow(self._note(tr("What Murmel does about a speaker that plays while you dictate in its room.\n"
+                               "Pick the room you are in here or in Krake's Murmel menu.")))
+        self.room_box = QComboBox()
+        self.room_box.addItem(tr("None"), "")
+        f.addRow(tr("You are in:"), self.room_box)
+        self.room_status = self._note("")
+        f.addRow(self.room_status)
+        self.room_mode_boxes = {}           # player id -> (name, its mode box)
+        self._rooms_loaded.connect(self._fill_rooms)
+        self._fill_rooms([(pid, r.get("name") or pid) for pid, r in (cfg.get("rooms") or {}).items()])
+        if ma.configured():
+            self.room_status.setText(tr("Asking Music Assistant for its speakers…"))
+            threading.Thread(target=self._load_rooms, daemon=True).start()
+        else:
+            self.room_status.setText(tr("Set up Music Assistant above and save; its speakers show here."))
+
         f = self.adv_form = self._card_form(tr("Speech recognition"), cards=self._advanced_cards)
         self.local_threads_box = QSpinBox()
         self.local_threads_box.setRange(1, cpu_max)
@@ -591,6 +613,40 @@ class SettingsDialog(QDialog):
         label.setTextFormat(Qt.TextFormat.RichText)
         label.setStyleSheet(theme.caption_css())
         return label
+
+    def _load_rooms(self):
+        try:
+            found = room.rooms()
+        except Exception as e:      # noqa: BLE001 - shown in the dialog
+            found = tr("Music Assistant can't be reached: {err}", err=e)
+        try:
+            self._rooms_loaded.emit(found)
+        except RuntimeError:        # the dialog is gone
+            pass
+
+    def _fill_rooms(self, found):
+        """A row per speaker with its mode; new ones start at Nothing."""
+        if isinstance(found, str):
+            self.room_status.setText(found)
+            return
+        self.room_status.setText("" if found else tr("Music Assistant has no speakers."))
+        self.room_status.setVisible(bool(self.room_status.text()))
+        modes = self.cfg.get("rooms") or {}
+        for pid, name in found:
+            if pid in self.room_mode_boxes:
+                continue
+            box = QComboBox()
+            box.addItem(tr("Nothing"), "off")
+            box.addItem(tr("Turn it down"), "duck")
+            box.addItem(tr("Cancel it out"), "cancel")
+            box.setToolTip(tr("Turn it down: lower (or mute) it during a take, as \"Other sound\" says.\n"
+                              "Cancel it out: take its sound out of the microphone. The first take\n"
+                              "after a while turns it down instead, while Murmel joins its group."))
+            box.setCurrentIndex(max(box.findData((modes.get(pid) or {}).get("mode", "off")), 0))
+            self.room_form.addRow(name + ":", box)
+            self.room_mode_boxes[pid] = (name, box)
+            self.room_box.addItem(name, pid)
+        self.room_box.setCurrentIndex(max(self.room_box.findData(self.cfg.get("room") or ""), 0))
 
     def _with_mode(self, key_box):
         """The hotkey field with its own choice next to it: hold or toggle."""
@@ -809,6 +865,9 @@ class SettingsDialog(QDialog):
             "pill":                  self.pill_box.currentData(),
             "duck":                  self.duck_box.currentData(),
             "echo_cancel":           self.echo_box.isChecked(),
+            "rooms":                 {pid: {"name": name, "mode": box.currentData()}
+                                      for pid, (name, box) in self.room_mode_boxes.items()},
+            "room":                  self.room_box.currentData(),
             "music_assistant_url":   self.ma_url_edit.text().strip(),
             "music_assistant_token": self.ma_token_edit.text().strip(),
             "mode":                  self._key_modes().get(self.key_box.currentData(), "ptt"),
@@ -1221,8 +1280,12 @@ class MainWindow(QMainWindow):
         self.cfg = core.load_config()
         self._select_local_model()
         self.recorder = core.Recorder()
-        self._apply_echo_cancel()
         duck.configure(self.cfg)
+        self._apply_sound_setup()
+        self._room_timer = QTimer(self)             # leaves a room's group after a while without a take
+        self._room_timer.setInterval(60_000)
+        self._room_timer.timeout.connect(duck.tick)
+        self._room_timer.start()
         self.bridge = Bridge()
         self.bridge.hotkey_press.connect(self.on_press)
         self.bridge.hotkey_release.connect(self.on_release)
@@ -1521,11 +1584,12 @@ class MainWindow(QMainWindow):
         dlg.tabs.setCurrentIndex(tab)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             old_lang = i18n.language()
-            old_echo = bool(self.cfg.get("echo_cancel"))
+            old_room = room.selected(self.cfg)
             self.cfg.update(dlg.values())
-            if bool(self.cfg.get("echo_cancel")) != old_echo:
-                self._apply_echo_cancel()
+            if room.selected(self.cfg) != old_room:
+                duck.leave_room()                   # the group of the room before
             duck.configure(self.cfg)
+            self._apply_sound_setup()
             core.save_config(self.cfg)
             self._select_local_model()
             if not history.enabled(self.cfg):
@@ -1541,17 +1605,44 @@ class MainWindow(QMainWindow):
             self._preload_local_if_needed()
             self._make_pill()
 
-    def _apply_echo_cancel(self):
-        """Start or stop the echo canceller as the settings say (echo.py)."""
-        if not self.cfg.get("echo_cancel"):
+    def _needs_canceller(self):
+        return bool(self.cfg.get("echo_cancel")) or room.wants_player(self.cfg)
+
+    def _apply_sound_setup(self):
+        """Start or stop the echo canceller (echo.py) and Murmel's Sendspin
+        player (room.py) as the settings and the room you are in say."""
+        if self._needs_canceller():
+            pc = bool(self.cfg.get("echo_cancel"))
+            if echo.running() and echo._pc != pc:
+                self.recorder.use_source(None)      # off the old canceller before it goes
+            if echo.start(pc=pc):
+                self._wait_for_clean_mic(25)
+        else:
             echo.stop()
             self.recorder.use_source(None)
-        elif echo.start():
-            self._wait_for_clean_mic(25)
+        if room.wants_player(self.cfg):
+            room.start_player()
+        else:
+            duck.leave_room()
+            if room.player_running():
+                duck.wait()
+                room.stop_player()
+
+    def select_room(self, pid):
+        """The room you are in (Krake's Murmel menu, or Settings): a Music
+        Assistant player id, or "" for none."""
+        if pid == (self.cfg.get("room") or ""):
+            return
+        duck.leave_room()                           # the group of the room before
+        self.cfg["room"] = pid
+        core.save_config(self.cfg)
+        duck.configure(self.cfg)
+        self._apply_sound_setup()
+        core.log.info("room: %s (%s)", pid or "none", room.selected(self.cfg)[1])
 
     def _wait_for_clean_mic(self, tries):
         """The canceller's source shows up a moment after it starts; then record from it."""
-        if not self.cfg.get("echo_cancel") or not echo.running():
+        if not self._needs_canceller() or not echo.running():
             return
         if echo.ready():
             self.recorder.use_source(echo.SOURCE)
@@ -2059,6 +2150,9 @@ class MainWindow(QMainWindow):
             "copy-last": self.copy_last,
             "history": self.open_history,
         }
+        if command.startswith("room"):
+            self.select_room(command[4:].strip())
+            return
         action = actions.get(command)
         if action is None:
             core.log.warning("unknown command on the show socket: %r", command)
@@ -2264,7 +2358,10 @@ def main():
     if not starts_in_tray(sys.argv, win):
         win.show()
     code = app.exec()
-    echo.stop()                     # also ends with Murmel on its own, even after a crash
+    duck.leave_room()               # out of a room's group, then the player and canceller go
+    duck.wait()
+    room.stop_player()
+    echo.stop()                     # these also end with Murmel on their own, even after a crash
     sys.exit(code)
 
 

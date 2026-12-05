@@ -102,18 +102,29 @@ def test_the_echo_canceller_is_off_until_asked_for():
     import core
     import echo
     assert core.DEFAULT_CONFIG["echo_cancel"] is False
-    assert "monitor.mode = true" in echo.CONFIG and echo.SOURCE in echo.CONFIG
+    with_pc, room_only = echo.config(pc=True), echo.config(pc=False)
+    assert echo.SOURCE in with_pc and echo.REFERENCE in with_pc
+    assert "stream.capture.sink = true" in with_pc and "stream.capture.sink" not in room_only
+    assert "@" not in with_pc                       # every placeholder filled
 
 
 class FakeMA:
-    """Music Assistant players behind players/all, players/get and the volume commands."""
+    """Music Assistant players behind players/all, players/get and the commands Murmel sends."""
 
     def __init__(self, players):
-        self.players = players
+        self.players, self.sent = players, []
 
     def __call__(self, command, **args):
+        self.sent.append(command)
         if command == "players/all":
             return [dict(p) for p in self.players.values()]
+        if command == "players/cmd/set_members":
+            self.players[args["target_player"]]["group_members"] = [args["target_player"], *args["player_ids_to_add"]]
+            return None
+        if command == "players/cmd/ungroup":
+            for p in self.players.values():
+                p["group_members"] = [m for m in p.get("group_members", []) if m != args["player_id"]]
+            return None
         p = self.players[args["player_id"]]
         if command == "players/get":
             return dict(p)
@@ -123,76 +134,153 @@ class FakeMA:
             p["volume_muted"] = args["muted"]
 
 
+def speaker(pid, name, state="playing", volume=25):
+    return {"player_id": pid, "name": name, "available": True, "enabled": True, "playback_state": state,
+            "type": "player", "volume_level": volume, "volume_muted": False, "group_members": [],
+            "supported_features": ["volume_set", "volume_mute"]}
+
+
 @pytest.fixture
-def ma(monkeypatch, pulse):
-    fake = FakeMA({
-        "spiel": {"player_id": "spiel", "available": True, "playback_state": "playing", "type": "player",
-                  "volume_level": 25, "volume_muted": False, "supported_features": ["volume_set", "volume_mute"]},
-        "wohn": {"player_id": "wohn", "available": True, "playback_state": "idle", "type": "player",
-                 "volume_level": 40, "volume_muted": False, "supported_features": ["volume_set"]},
-    })
-    monkeypatch.setattr(duck, "_ma_call", fake)
-    duck.configure({"music_assistant_url": "http://ma:8095/", "music_assistant_token": "t"})
+def mass(monkeypatch, pulse):
+    import ma
+    import room
+    fake = FakeMA({"spiel": speaker("spiel", "Spielzimmer"), "wohn": speaker("wohn", "Wohnzimmer", volume=40),
+                   "me": speaker("me", room.NAME, state="idle", volume=100)})
+    monkeypatch.setattr(ma, "call", fake)
+    monkeypatch.setattr(room, "_my_id", None)
+    monkeypatch.setattr(room, "_linked", None)
+    monkeypatch.setattr(room, "player_running", lambda: True)
     yield fake
     duck.configure({})
 
 
-def test_a_playing_music_assistant_speaker_is_turned_down_and_back(ma, pulse):
-    duck.duck("lower")
-    duck.wait()
-    assert ma.players["spiel"]["volume_level"] == 5 and ma.players["wohn"]["volume_level"] == 40
-    assert pulse.streams[7]["volume"] == [10000, 10000]              # this computer's sound as well
-    duck.restore()
-    duck.wait()
-    assert ma.players["spiel"]["volume_level"] == 25 and pulse.streams[7]["volume"] == [50000, 50000]
+def in_room(mode, where="spiel", **more):
+    duck.configure(dict({"music_assistant_url": "http://ma:8095/", "music_assistant_token": "t",
+                         "room": where, "rooms": {where: {"name": "x", "mode": mode}}}, **more))
 
 
-def test_a_music_assistant_speaker_is_muted_and_unmuted(ma):
-    duck.duck("mute")
+def take(mode="lower"):
+    duck.duck(mode)
     duck.wait()
-    assert ma.players["spiel"]["volume_muted"] and not ma.players["wohn"]["volume_muted"]
+
+
+def done():
     duck.restore()
     duck.wait()
-    assert not ma.players["spiel"]["volume_muted"]
+
+
+def test_only_the_room_you_are_in_is_turned_down_and_back(mass, pulse):
+    mass.players["wohn"]["playback_state"] = "playing"          # another room plays too
+    in_room("duck")
+    take()
+    assert mass.players["spiel"]["volume_level"] == 5 and mass.players["wohn"]["volume_level"] == 40
+    assert pulse.streams[7]["volume"] == [10000, 10000]          # this computer's sound as well
+    done()
+    assert mass.players["spiel"]["volume_level"] == 25 and pulse.streams[7]["volume"] == [50000, 50000]
+
+
+def test_a_room_set_to_nothing_or_no_room_is_left_alone(mass):
+    for cfg in ({"mode": "off"}, {"mode": "duck", "where": ""}):
+        in_room(cfg["mode"], cfg.get("where", "spiel"))
+        take()
+        assert mass.players["spiel"]["volume_level"] == 25
+        done()
+
+
+def test_a_room_that_plays_nothing_is_left_alone(mass):
+    mass.players["spiel"]["playback_state"] = "idle"
+    in_room("cancel")
+    take()
+    assert "players/cmd/set_members" not in mass.sent and mass.players["spiel"]["volume_level"] == 25
+
+
+def test_a_muted_room_is_unmuted_after(mass):
+    in_room("duck")
+    take("mute")
+    assert mass.players["spiel"]["volume_muted"]
+    done()
+    assert not mass.players["spiel"]["volume_muted"]
+
+
+def test_cancel_joins_the_room_ducks_while_settling_then_leaves_it_alone(mass, monkeypatch):
+    import room
+    in_room("cancel")
+    take()                                                       # first take: join, and duck meanwhile
+    assert mass.players["spiel"]["group_members"] == ["spiel", "me"]
+    assert mass.players["spiel"]["volume_level"] == 5
+    done()
+    monkeypatch.setattr(room, "_linked", ("spiel", room._linked[1] - room.SETTLE_S - 1))
+    take()                                                       # settled: cancelled, not ducked
+    assert mass.players["spiel"]["volume_level"] == 25 and mass.sent.count("players/cmd/set_members") == 1
+    done()
+
+
+def test_cancel_without_murmels_player_ducks_instead(mass, monkeypatch):
+    import room
+    monkeypatch.setattr(room, "player_running", lambda: False)
+    in_room("cancel")
+    take()
+    assert mass.players["spiel"]["volume_level"] == 5 and "players/cmd/set_members" not in mass.sent
+    done()
+
+
+def test_the_group_is_left_after_a_while_without_a_take(mass, monkeypatch):
+    import room
+    in_room("cancel")
+    take()
+    done()
+    room.maybe_leave()
+    assert "me" in mass.players["spiel"]["group_members"]        # not yet
+    monkeypatch.setattr(room, "_last_take", room._last_take - room.IDLE_S - 1)
+    room.maybe_leave()
+    assert mass.players["spiel"]["group_members"] == ["spiel"] and room._linked is None
+
+
+def test_the_rooms_list_leaves_out_murmels_own_player(mass):
+    import room
+    in_room("off")
+    assert room.rooms() == [("spiel", "Spielzimmer"), ("wohn", "Wohnzimmer")]
 
 
 def test_music_assistant_away_still_ducks_this_computer(monkeypatch, pulse):
+    import ma
+
     def down(command, **args):
         raise OSError("unreachable")
-    monkeypatch.setattr(duck, "_ma_call", down)
-    duck.configure({"music_assistant_url": "http://ma:8095", "music_assistant_token": "t"})
+    monkeypatch.setattr(ma, "call", down)
+    in_room("duck")
     try:
-        duck.duck("lower")
-        duck.restore()
-        duck.wait()
+        take()
+        done()
         assert pulse.streams[7]["volume"] == [50000, 50000] and not duck._saved
     finally:
         duck.configure({})
 
 
 def test_without_a_token_music_assistant_is_not_used():
+    import ma
     duck.configure({"music_assistant_url": "http://ma:8095", "music_assistant_token": ""})
-    assert duck._ma is None
+    assert not ma.configured()
 
 
-def test_a_quick_take_restores_even_before_music_assistant_reports_the_duck(ma, monkeypatch):
-    real = ma.__call__
+def test_a_quick_take_restores_even_before_music_assistant_reports_the_duck(mass, monkeypatch):
+    import ma
+    real = mass.__call__
 
     def stale(command, **args):                  # players/get still shows the volume from before
-        if command == "players/get":
+        if command == "players/get" and duck._saved:
             return dict(real(command, **args), volume_level=25)
         return real(command, **args)
-    monkeypatch.setattr(duck, "_ma_call", stale)
-    duck.duck("lower")
-    duck.restore()
-    duck.wait()
-    assert ma.players["spiel"]["volume_level"] == 25 and not duck._saved
+    monkeypatch.setattr(ma, "call", stale)
+    in_room("duck")
+    take()
+    done()
+    assert mass.players["spiel"]["volume_level"] == 25 and not duck._saved
 
 
-def test_a_volume_changed_by_hand_on_the_speaker_is_kept(ma):
-    duck.duck("lower")
-    duck.wait()
-    ma.players["spiel"]["volume_level"] = 40
-    duck.restore()
-    duck.wait()
-    assert ma.players["spiel"]["volume_level"] == 40
+def test_a_volume_changed_by_hand_on_the_speaker_is_kept(mass):
+    in_room("duck")
+    take()
+    mass.players["spiel"]["volume_level"] = 40
+    done()
+    assert mass.players["spiel"]["volume_level"] == 40

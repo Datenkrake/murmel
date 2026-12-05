@@ -216,6 +216,25 @@ DE = {
     "Mute it": "Stummschalten",
     "Leave it": "Nicht ändern",
     "Music Assistant": "Music Assistant",
+    "Rooms": "Räume",
+    "What Murmel does about a speaker that plays while you dictate in its room.\n"
+    "Pick the room you are in here or in Krake's Murmel menu.":
+        "Was Murmel mit einem Lautsprecher macht, der spielt, während du in seinem Raum diktierst.\n"
+        "Den Raum, in dem du bist, wählst du hier oder in Krakes Murmel-Menü.",
+    "You are in:": "Du bist in:",
+    "Asking Music Assistant for its speakers…": "Frage Music Assistant nach seinen Lautsprechern …",
+    "Set up Music Assistant above and save; its speakers show here.":
+        "Richte Music Assistant oben ein und speichere; seine Lautsprecher erscheinen dann hier.",
+    "Music Assistant can't be reached: {err}": "Music Assistant ist nicht erreichbar: {err}",
+    "Music Assistant has no speakers.": "Music Assistant hat keine Lautsprecher.",
+    "Nothing": "Nichts",
+    "Cancel it out": "Herausrechnen",
+    "Turn it down: lower (or mute) it during a take, as \"Other sound\" says.\n"
+    "Cancel it out: take its sound out of the microphone. The first take\n"
+    "after a while turns it down instead, while Murmel joins its group.":
+        "Leiser stellen: während einer Aufnahme leiser (oder stumm), wie es „Anderer Ton“ sagt.\n"
+        "Herausrechnen: seinen Ton aus dem Mikrofon herausrechnen. Die erste Aufnahme\n"
+        "nach einer Weile stellt ihn stattdessen leiser, während Murmel seiner Gruppe beitritt.",
     "Address:": "Adresse:",
     "Token:": "Token:",
     "Speakers that play through Music Assistant are turned down\n"

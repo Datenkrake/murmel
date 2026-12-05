@@ -186,6 +186,10 @@ DEFAULT_CONFIG = {
     # Music Assistant: its players are ducked too (duck.py). Empty: not used.
     "music_assistant_url":   "",
     "music_assistant_token": "",
+    # Per speaker (player id): {"name", "mode": off | duck | cancel}; "room"
+    # is the one you are in, the only one Murmel acts on (room.py).
+    "rooms":                 {},
+    "room":                  "",
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
     "ui_language":           "auto",   # auto (system) | en | de
     # Names and terms, one per line. Cloud providers get them as the Whisper

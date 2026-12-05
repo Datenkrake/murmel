@@ -2,7 +2,7 @@
 
 When a take starts, every stream that plays on this computer (music, a video,
 a call) is lowered or muted through PulseAudio/PipeWire (pactl), and so is
-every Music Assistant player that plays, when one is set up (configure()):
+the Music Assistant speaker of the room you are in, when room.py says so:
 speakers elsewhere in the room are heard by the microphone too. When the take
 ends, each gets its own volume back. One whose volume you changed meanwhile
 keeps your change; one that starts during the take is left alone.
@@ -20,29 +20,27 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import requests
-
 import core
+import ma
+import room
 
 MODES = ("off", "lower", "mute")
 LOWER_TO = 0.2          # "lower": a fifth of each one's own volume
 STATE = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "murmel-ducked.json"
-MA_TIMEOUT_S = 3
 
 _worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="duck")
 # What was changed, to put back: "pa:<stream index>" -> {"volume": [raw per
 # channel], "set": [...]} or {"mute": True}; "ma:<player id>" -> {"volume": 0..100,
 # "set": 0..100} or {"mute": True}.
 _saved = {}
-_ma = None              # (url, token) of Music Assistant, or None
+_cfg = {}
 
 
 def configure(cfg):
-    """Music Assistant from the settings: its address and an API token."""
-    global _ma
-    url = (cfg.get("music_assistant_url") or "").strip().rstrip("/")
-    token = (cfg.get("music_assistant_token") or "").strip()
-    _ma = (url, token) if url and token else None
+    """The settings: Music Assistant, the room you are in and its mode."""
+    global _cfg
+    _cfg = cfg
+    ma.configure(cfg)
 
 
 # -- this computer (PulseAudio/PipeWire) ---------------------------------------
@@ -95,50 +93,36 @@ def _restore_local(saved):
 
 # -- Music Assistant ------------------------------------------------------------
 
-def _ma_call(command, **args):
-    url, token = _ma
-    r = requests.post(f"{url}/api", json={"command": command, "args": args, "message_id": command},
-                      headers={"Authorization": f"Bearer {token}"}, timeout=MA_TIMEOUT_S)
-    r.raise_for_status()
-    data = r.json()
-    if isinstance(data, dict) and "error_code" in data:
-        raise RuntimeError(f"Music Assistant: {data.get('details') or data['error_code']}")
-    return data.get("result", data) if isinstance(data, dict) else data
-
-
-def _playing(p):
-    return p.get("available") and (p.get("playback_state") or p.get("state")) == "playing"
-
-
 def _duck_ma(mode):
-    for p in _ma_call("players/all"):
-        if not _playing(p) or p.get("type") == "group":    # a group's members are players themselves
-            continue
-        pid, volume = p["player_id"], p.get("volume_level")
-        if mode == "mute":
-            if "volume_mute" in (p.get("supported_features") or []) and not p.get("volume_muted"):
-                _ma_call("players/cmd/volume_mute", player_id=pid, muted=True)
-                _saved[f"ma:{pid}"] = {"mute": True}
-        elif isinstance(volume, int) and volume > 0:
-            low = max(1, round(volume * LOWER_TO))
-            _ma_call("players/cmd/volume_set", player_id=pid, volume_level=low)
-            _saved[f"ma:{pid}"] = {"volume": volume, "set": low}
+    """The room's speaker, if room.py says it is to be ducked this take."""
+    p = room.before_take(_cfg)
+    if p is None:
+        return
+    pid, volume = p["player_id"], p.get("volume_level")
+    if mode == "mute":
+        if "volume_mute" in (p.get("supported_features") or []) and not p.get("volume_muted"):
+            ma.call("players/cmd/volume_mute", player_id=pid, muted=True)
+            _saved[f"ma:{pid}"] = {"mute": True}
+    elif isinstance(volume, int) and volume > 0:
+        low = max(1, round(volume * LOWER_TO))
+        ma.call("players/cmd/volume_set", player_id=pid, volume_level=low)
+        _saved[f"ma:{pid}"] = {"volume": volume, "set": low}
 
 
 def _restore_ma(saved):
     for pid, was in saved.items():
         try:
-            p = _ma_call("players/get", player_id=pid)
+            p = ma.call("players/get", player_id=pid)
         except Exception:   # noqa: BLE001 - gone or unreachable: nothing to put back
             core.log.warning("Music Assistant player %s not there to restore", pid)
             continue
         if was.get("mute"):
             if p.get("volume_muted"):
-                _ma_call("players/cmd/volume_mute", player_id=pid, muted=False)
+                ma.call("players/cmd/volume_mute", player_id=pid, muted=False)
         # Music Assistant reports a new volume a moment after the command: right
         # after the duck it may still show the old one. Either means untouched.
         elif p.get("volume_level") in (was["set"], was["volume"]):
-            _ma_call("players/cmd/volume_set", player_id=pid, volume_level=was["volume"])
+            ma.call("players/cmd/volume_set", player_id=pid, volume_level=was["volume"])
 
 
 # -- both ---------------------------------------------------------------------
@@ -161,7 +145,7 @@ def _duck(mode):
     except Exception:   # noqa: BLE001 - Music Assistant still gets its turn
         core.log.exception("ducking this computer's sound failed")
     _write_state()
-    if _ma:
+    if ma.configured():
         try:
             _duck_ma(mode)
         except Exception:   # noqa: BLE001
@@ -175,15 +159,15 @@ def _restore():
     if not _saved:
         return
     local = {int(k[3:]): v for k, v in _saved.items() if k.startswith("pa:")}
-    ma = {k[3:]: v for k, v in _saved.items() if k.startswith("ma:")}
+    speakers = {k[3:]: v for k, v in _saved.items() if k.startswith("ma:")}
     try:
         if local:
             _restore_local(local)
     except Exception:   # noqa: BLE001
         core.log.exception("restoring this computer's sound failed")
     try:
-        if ma and _ma:
-            _restore_ma(ma)
+        if speakers and ma.configured():
+            _restore_ma(speakers)
     except Exception:   # noqa: BLE001
         core.log.exception("restoring Music Assistant failed")
     _saved.clear()
@@ -217,6 +201,16 @@ def recover():
             return
         _restore()
     _worker.submit(_safely, load)
+
+
+def tick():
+    """Now and then (the main window's timer): leave a room's group after a while without a take."""
+    _worker.submit(_safely, room.maybe_leave)
+
+
+def leave_room():
+    """Leave a room's group now (the room or its mode changed, Murmel quits)."""
+    _worker.submit(_safely, room.maybe_leave, True)
 
 
 def wait():
