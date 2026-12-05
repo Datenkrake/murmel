@@ -287,3 +287,92 @@ def test_an_older_krake_gets_no_unasked_send(held, app):
     assert wait_for(lambda: held.sent == [TEXT], app)
     settle(app, 0.1)
     assert held.notes == []
+
+
+# --- a modifier as the assistant key (Super) ---------------------------------------------
+
+@pytest.fixture
+def super_held(held):
+    """Super and MIC KEY are both assistant keys; `press(name)` presses one."""
+    # The dictation key on a mouse button: with the tests' dummy pynput every
+    # keyboard key is the same Key, and the dictation key would take Super.
+    held.cfg.update(key="mouse_side", assistant_keys=["super", "mic_key"], duck_delay_ms=150, threshold=0.0)
+    assert core.assistant_keys(held.cfg) == ["super", "mic_key"]
+    names = ["super"]
+    held._hotkey_name = lambda: names[-1]
+
+    def press(name):
+        names.append(name)
+        held.on_press()
+    held.press = press
+    held._mask_super_menu = lambda press: None          # no xdotool in the tests
+    return held
+
+
+def test_super_held_alone_tells_krake_after_the_duck_delay(super_held, app):
+    held = super_held
+    held.press("super")
+    assert held.recording_active and held.recorder.recording      # records at once ...
+    settle(app, 0.05)
+    assert held.bus.calls == []                                     # ... but Krake waits
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=2)
+    held.on_release()
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
+    assert held.bus.calls == [("SetListening", True), ("SetListening", False), ("InsertText", TEXT, False)]
+
+
+def test_super_e_is_a_shortcut_and_krake_never_hears_of_it(super_held, app):
+    held = super_held
+    held.press("super")
+    held._last_other = "e"
+    held.bridge.other_press.emit()                                  # Super+E
+    app.processEvents()
+    assert not held.recording_active and not held.recorder.recording
+    settle(app, 0.3)                                                # past the duck delay
+    held.on_release()
+    settle(app, 0.2)
+    assert held.bus.calls == [] and held.transcribed == [] and held.typed == []
+
+
+def test_super_shift_within_the_delay_is_a_shortcut_too(super_held, app):
+    held = super_held
+    held.press("super")
+    held.bridge.tolerated_press.emit()                              # Super+Shift+S
+    app.processEvents()
+    settle(app, 0.3)
+    held.on_release()
+    settle(app, 0.2)
+    assert held.bus.calls == [] and held.transcribed == []
+
+
+def test_the_keychron_mic_key_super_c_keeps_its_take(super_held, app):
+    """The Mic key is the macro Super+C: Super comes first (an assistant key
+    that waits), then C as MIC KEY, the assistant key the take is for."""
+    held = super_held
+    held.press("super")
+    held.press("mic_key")
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=0.1)   # at once
+    assert held.recording_active
+    settle(app, 0.3)
+    assert held.bus.calls == [("SetListening", True)]               # told once
+    held.on_release()                                               # Super up, then C up
+    held.on_release()
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
+    assert held.bus.calls == [("SetListening", True), ("SetListening", False), ("InsertText", TEXT, False)]
+
+
+def test_the_mic_key_alone_still_tells_krake_at_once(super_held, app):
+    held = super_held
+    held.press("mic_key")
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=0.1)
+    held.on_release()
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
+
+
+def test_a_tap_of_super_is_its_menu_not_a_take_for_krake(super_held, app):
+    held = super_held
+    held.press("super")
+    held.on_release()                                               # before the duck delay
+    assert not held.recording_active and not held.recorder.recording
+    settle(app, 0.3)
+    assert held.bus.calls == [] and held.transcribed == [] and held.typed == []

@@ -41,6 +41,12 @@ ESC = keyboard.Key.esc
 # modifiers are half of every shortcut.
 MODIFIER_KEYS = ("ctrl", "ctrl_l", "ctrl_r", "alt", "alt_l", "alt_r", "shift", "super", "caps_lock")
 
+# Assistant keys that are half of shortcuts (Super+E, Super+arrows, Ctrl+C):
+# Krake, which opens its window and takes the focus, is told only once one of
+# them was held alone for the duck delay; another key first makes it a
+# shortcut and the take is thrown away.
+MODIFIER_ASSISTANT_KEYS = frozenset(n for n in MODIFIER_KEYS if n != "caps_lock")
+
 # Presses that never cancel a recording: Super and Shift. HP's Copilot key is
 # a firmware macro that presses both before the key itself, and neither is a
 # deliberate "other key" on its own. A letter, Ctrl+C or a mouse click still
@@ -1966,6 +1972,7 @@ class MainWindow(QMainWindow):
         if toggle_key is None:
             toggle_key = core.key_mode(self.cfg, self._hotkey_name()) == "toggle"
         if self.key_held:
+            self._assistant_joined()
             return
         if self._hotkey_name() in core.assistant_keys(self.cfg):
             self._assistant_press()
@@ -2133,7 +2140,9 @@ class MainWindow(QMainWindow):
     def _assistant_press(self):
         """An assistant key went down: record at once, like a held hotkey
         (the duck delay, the shortcut rules, the minimum hold), and Krake
-        opens its window and shows that it listens."""
+        opens its window and shows that it listens: at once for a key of its
+        own (MIC KEY), only after the duck delay alone for a modifier (Super),
+        which may yet turn out to be half of a shortcut."""
         name = self._hotkey_name()
         if self.recording_active:
             core.log.info("assistant key %s ignored: a dictation is running", name)
@@ -2148,8 +2157,45 @@ class MainWindow(QMainWindow):
         if not self.recording_active:      # no microphone or no model: said already
             self._assistant["over"] = True
             return
-        self._assistant["listening"] = True
-        self.krake_link.post(lambda k: k.listening(True), self._krake_failed(press))
+        if name in MODIFIER_ASSISTANT_KEYS:
+            delay = self._duck_delay()
+            QTimer.singleShot(round(delay * 1000), lambda: self._assistant_alone(press))
+            return
+        self._assistant_listen()
+
+    def _assistant_listen(self):
+        """Krake opens its window and shows that it listens."""
+        a = self._assistant
+        a["listening"] = True
+        self.krake_link.post(lambda k: k.listening(True), self._krake_failed(a["press"]))
+
+    def _assistant_alone(self, press):
+        """A modifier as the assistant key was held alone for the duck delay:
+        no shortcut, so it is for Krake now."""
+        a = self._assistant
+        if a is None or a["press"] != press or a["over"] or a["listening"]:
+            return                        # let go, a shortcut, or the Mic key came first
+        if self.combo or not self.recording_active:
+            return
+        self._assistant_listen()
+        if a["name"] == "super":
+            self._mask_super_menu(press)  # letting go must not open the desktop's menu
+
+    def _assistant_joined(self):
+        """Another hotkey while one is held. The Keychron Mic key is the macro
+        Super+C: with Super an assistant key too, Super's hold waits for the
+        duck delay when C (MIC KEY) comes. The take is the Mic key's from
+        here, and Krake is told at once."""
+        a = self._assistant
+        if a is None or a["over"] or a["listening"] or a["name"] not in MODIFIER_ASSISTANT_KEYS:
+            return
+        name = self._hotkey_name()
+        if name not in core.assistant_keys(self.cfg) or name in MODIFIER_ASSISTANT_KEYS:
+            return
+        core.log.info("assistant key %s with %s", name, a["name"])
+        a["name"] = name
+        if self.recording_active:
+            self._assistant_listen()
 
     def _assistant_quiet(self):
         """Krake stops showing that it listens, if it was told it does."""
@@ -2176,6 +2222,12 @@ class MainWindow(QMainWindow):
         if a["over"]:
             return                         # a shortcut, Esc, or Krake is not there
         if not self.recording_active:
+            return
+        if not a["listening"] and a["name"] in MODIFIER_ASSISTANT_KEYS:
+            # A tap of Super (its menu), shorter than the duck delay: never for Krake.
+            self._discard_take()
+            self.recording_active = False
+            self.set_status("ready", tr("Ready"))
             return
         min_hold = float(self.cfg.get("threshold", 0.0))
         if min_hold > 0 and held < min_hold:

@@ -111,6 +111,11 @@ keyboards with different keys.
   shorter than the minimum under *Settings → Advanced*.
 - **Let go**: the text goes into the assistant's message field, for you to check and send with
   Enter. With *Send right away* (`assistant_send`) it is sent at once.
+- **A modifier** (SUPER, CTRL, ALT, SHIFT) as the assistant key records at once too, but Krake
+  opens only once it has been held alone for the duck delay. Another key first (Super+E,
+  Super+arrows) makes it a shortcut: the take is thrown away and Krake hears nothing of it. A
+  tap shorter than the duck delay is the desktop's menu, not a take. The Keychron Mic key
+  (Super+C) still goes to Krake with `"assistant_keys": ["super", "mic_key"]`.
 - An assistant key always holds, even where hotkeys toggle. A key that dictates or learns stays
   with that and is left out here (also one that shares a key with it: ALT R next to ALT).
 - Without Krake there is a notice and the take is thrown away. Text that Krake cannot take is put
