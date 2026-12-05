@@ -220,6 +220,15 @@ DEFAULT_CONFIG = {
     # correct what was heard; Enter learns it (learn_vocabulary). Up to
     # MAX_LEARN_KEYS, for keyboards with different keys.
     "learn_keys":            [],
+    # Keys that talk to the assistant in Krake's conversation window instead
+    # of typing (assistant.py): held, they record like a hotkey and the text
+    # goes into the window's message field. Up to MAX_ASSISTANT_KEYS, for
+    # keyboards with different keys.
+    "assistant_keys":        ["mic_key"],
+    "assistant_send":        False,    # send the text at once instead of leaving it to check
+    # A tap shorter than this opens or closes the window; a longer hold
+    # records, and the window shows from then on. 0 = no tap, it opens at once.
+    "assistant_tap_ms":      400,
     "hotword_bonus":         {},       # learned phrase -> the bonus its samples needed (local_stt)
     # Days to keep the takes of learned words (WORDS_DIR): 0 none, -1 forever.
     "word_samples_days":     0,
@@ -279,6 +288,29 @@ def learn_keys(cfg) -> list:
     return out[:MAX_LEARN_KEYS]
 
 
+MAX_ASSISTANT_KEYS = 3
+
+
+def assistant_keys(cfg) -> list:
+    """The names of the assistant keys: known, no repeats, at most
+    MAX_ASSISTANT_KEYS, and none that shares a key with a dictation hotkey
+    or a learn key ("alt_r" next to "alt"): those win."""
+    taken = set().union(*(KEY_MAP[n] for n in hotkeys(cfg) + learn_keys(cfg)))
+    out = []
+    for name in cfg.get("assistant_keys") or []:
+        if name and name in KEY_MAP and name not in out and not KEY_MAP[name] & taken:
+            out.append(name)
+    return out[:MAX_ASSISTANT_KEYS]
+
+
+ASSISTANT_TAP_MAX_MS = 2000
+
+
+def assistant_tap(cfg) -> float:
+    """Seconds within which a let-go assistant key is a tap (assistant_tap_ms)."""
+    return _seconds(cfg, "assistant_tap_ms", ASSISTANT_TAP_MAX_MS)
+
+
 KEY_MODES = ("ptt", "toggle")
 
 
@@ -335,7 +367,7 @@ def load_config():
 DUCK_DELAY_MAX_MS = 1000
 DUCK_FADE_MAX_MS = 3000
 # Settings a hand edit of config.json changes while Murmel runs (reread_settings).
-LIVE_SETTINGS = ("duck_delay_ms", "duck_fade_ms", "duck_fade_up_ms")
+LIVE_SETTINGS = ("duck_delay_ms", "duck_fade_ms", "duck_fade_up_ms", "assistant_tap_ms", "assistant_send")
 
 
 def _migrate(saved):

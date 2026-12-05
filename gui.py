@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 )
 from pynput import keyboard, mouse
 
+import assistant
 import capslock
 import core
 import duck
@@ -72,6 +73,15 @@ BTN_LEFT = 272     # evdev's code of the left mouse button
 def is_left_click(k) -> bool:
     """The left mouse button, from pynput or from evdev."""
     return k == ("mouse", "left") or getattr(k, "code", None) == BTN_LEFT
+
+
+def _krake_problem(error) -> str:
+    """What the user is told when the assistant key could not reach Krake."""
+    if isinstance(error, assistant.NotRunning):
+        return tr("Krake is not running: the assistant key needs it.")
+    if isinstance(error, assistant.Missing):
+        return tr("This Krake does not know the assistant key yet: update Krake.")
+    return tr("Krake did not answer: {err}", err=str(error)[:120])
 
 
 def route_key(k, target_keys, recording, paste_keys=(), copy_keys=()):
@@ -166,6 +176,9 @@ class Bridge(QObject):
     copy_last = pyqtSignal()
     history_changed = pyqtSignal()
     learn = pyqtSignal(str, object)         # what a take with the learn key heard, its audio
+    assistant_text = pyqtSignal(str)        # what a take with the assistant key heard
+    assistant_failed = pyqtSignal(str, float)   # Krake could not be reached: why, the press it was for
+    assistant_done = pyqtSignal(str, str)   # how the text reached Krake (Krake.deliver), the text
 
 
 class SettingsDialog(QDialog):
@@ -237,6 +250,7 @@ class SettingsDialog(QDialog):
         self.on_provider_changed()
         self._update_extra_key_rows()
         self._update_learn_key_rows()
+        self._update_assistant_key_rows()
 
     # ------------------------------------------------------------------ layout helpers
     @staticmethod
@@ -351,6 +365,8 @@ class SettingsDialog(QDialog):
         h.addWidget(self.output_box, 1)
         h.addWidget(self.space_box)
         self.form.addRow(tr("Insert text by:"), insert)
+
+        self._build_assistant_rows()
 
         self.form = self._card_form(tr("Speech recognition"), cards=self._general_cards)
         self.provider_box = QComboBox()
@@ -834,6 +850,48 @@ class SettingsDialog(QDialog):
             self._show(row, has_key or show_next)
             show_next = has_key
 
+    def _build_assistant_rows(self):
+        """The assistant keys (assistant.py): up to three, for keyboards with
+        different keys; a further field shows once the one before holds a key."""
+        cfg = self.cfg
+        f = self._card_form(tr("Assistant (Krake)"), tr(
+            "Hold an assistant key and speak: the text goes into the message field of Krake's "
+            "conversation window instead of the program you are in. A short tap opens or closes "
+            "the window."), cards=self._general_cards)
+        chosen = [k for k in (cfg.get("assistant_keys") or []) if k in core.KEY_MAP]
+        self.assistant_key_boxes, self.assistant_key_rows = [], []
+        for i in range(core.MAX_ASSISTANT_KEYS):
+            box = QComboBox()
+            box.addItem(tr("None"), "")
+            for k in core.KEY_MAP:
+                box.addItem(k.upper().replace("_", " "), k)
+            box.setCurrentIndex(max(box.findData(chosen[i] if i < len(chosen) else ""), 0))
+            box.setToolTip(tr("For example the microphone key of a Keychron keyboard (MIC KEY),\n"
+                              "and another key for keyboards without one. A key that already\n"
+                              "dictates or learns stays with that."))
+            box.currentIndexChanged.connect(self._update_assistant_key_rows)
+            f.addRow(tr("Assistant key:") if i == 0 else tr("Also with:"), box)
+            self.assistant_key_boxes.append(box)
+            self.assistant_key_rows.append(box)
+        self.assistant_send_box = QCheckBox(tr("Send right away"))
+        self.assistant_send_box.setChecked(bool(cfg.get("assistant_send", False)))
+        self.assistant_send_box.setToolTip(tr("Off: the text waits in the message field, so you can check it\n"
+                                              "and send it with Enter. On: it goes to the assistant at once."))
+        f.addRow("", self.assistant_send_box)
+        self.assistant_tap_box = self._ms_box(core.ASSISTANT_TAP_MAX_MS, core.assistant_tap(cfg))
+        self.assistant_tap_box.setToolTip(tr("Let go sooner, and the key only opens or closes the window.\n"
+                                             "Hold it longer, and it records. 0 = no tap: the window opens at once."))
+        f.addRow(tr("A tap is shorter than:"), self.assistant_tap_box)
+
+    def _update_assistant_key_rows(self):
+        self._show_filled_rows(self.assistant_key_boxes, self.assistant_key_rows)
+
+    def _chosen_assistant_keys(self):
+        """The assistant keys chosen in the dialog, as core.assistant_keys gives them."""
+        learn = [b.currentData() for b in getattr(self, "learn_key_boxes", [])]
+        return core.assistant_keys({**self._chosen_cfg(), "learn_keys": learn,
+                                    "assistant_keys": [b.currentData() for b in self.assistant_key_boxes]})
+
     @staticmethod
     def _ms_box(max_ms, seconds):
         box = QSpinBox()
@@ -997,6 +1055,9 @@ class SettingsDialog(QDialog):
             "learn_keys":            [k for k in core.learn_keys({**self._chosen_cfg(),
                                                               "learn_keys": [b.currentData() for b in self.learn_key_boxes]})
                                       if k not in (paste_key, copy_key)],
+            "assistant_keys":        [k for k in self._chosen_assistant_keys() if k not in (paste_key, copy_key)],
+            "assistant_send":        self.assistant_send_box.isChecked(),
+            "assistant_tap_ms":      int(self.assistant_tap_box.value()),
             "history_days":          int(self.history_box.currentData()),
             "word_samples_days":     int(self.samples_box.currentData()),
             "provider":              pid,
@@ -1448,6 +1509,12 @@ class MainWindow(QMainWindow):
         self.bridge.copy_last.connect(lambda: self.copy_last())
         self.bridge.history_changed.connect(self._on_history_changed)
         self.bridge.learn.connect(self.on_learn)
+        self.bridge.assistant_text.connect(self.on_assistant_text)
+        self.bridge.assistant_failed.connect(self.on_assistant_failed)
+        self.bridge.assistant_done.connect(self.on_assistant_done)
+        self.krake_link = assistant.Krake()      # the assistant key's calls to Krake
+        self._assistant = None           # the assistant key's hold: {"press", "name", "listening", "over"}
+        self._assistant_take = False     # the take being transcribed goes to the assistant
         self._caps_lock = threading.Lock()       # Caps Lock follows the recording (capslock.py)
         self._caps_want = False
         self._caps_busy = False
@@ -1835,8 +1902,8 @@ class MainWindow(QMainWindow):
             echo.stop()
 
     def _all_hotkeys(self):
-        """The dictation hotkeys and the learn keys, by name."""
-        return core.hotkeys(self.cfg) + core.learn_keys(self.cfg)
+        """The dictation hotkeys, the learn keys and the assistant keys, by name."""
+        return core.hotkeys(self.cfg) + core.learn_keys(self.cfg) + core.assistant_keys(self.cfg)
 
     def start_listener(self):
         keys = set().union(*(core.KEY_MAP[k] for k in self._all_hotkeys()))
@@ -1844,8 +1911,10 @@ class MainWindow(QMainWindow):
             return
         self._target_keys = keys
         # Keys that toggle (tap to start, tap to stop); the others are held.
+        # An assistant key is always held: its tap opens or closes Krake's window.
         toggle_keys = set().union(*(core.KEY_MAP[n] for n in self._all_hotkeys()
-                                    if core.key_mode(self.cfg, n) == "toggle"))
+                                    if core.key_mode(self.cfg, n) == "toggle"
+                                    and n not in core.assistant_keys(self.cfg)))
         paste_keys = core.KEY_MAP.get(self.cfg.get("paste_last_key") or "", set())
         copy_keys = core.KEY_MAP.get(self.cfg.get("copy_last_key") or "", set())
 
@@ -1893,6 +1962,8 @@ class MainWindow(QMainWindow):
         self.combo = False
         self._duck_pending = None
         self.recording_active = False
+        self._assistant_quiet()
+        self._assistant = None
         self.start_listener()
 
     def on_press(self, toggle_key=None):
@@ -1901,6 +1972,9 @@ class MainWindow(QMainWindow):
         if toggle_key is None:
             toggle_key = core.key_mode(self.cfg, self._hotkey_name()) == "toggle"
         if self.key_held:
+            return
+        if self._hotkey_name() in core.assistant_keys(self.cfg):
+            self._assistant_press()
             return
         self.key_held = True
         self.combo = False
@@ -2041,6 +2115,9 @@ class MainWindow(QMainWindow):
         return next((n for n in self._all_hotkeys() if k in core.KEY_MAP[n]), "?")
 
     def on_release(self, toggle_key=False):
+        if self._assistant is not None:
+            self._assistant_release()
+            return
         self.key_held = False
         self._duck_pending = None        # let go before the duck delay: no ducking
         core.log.info("hotkey %s up after %.2fs", self._hotkey_name(), time.monotonic() - self.press_time)
@@ -2057,6 +2134,124 @@ class MainWindow(QMainWindow):
             return
         self.stop_and_transcribe()
         self.recording_active = False
+
+    # ------------------------------------------------------------------ the assistant key (assistant.py)
+    def _assistant_press(self):
+        """An assistant key went down: record at once, like a held hotkey
+        (the duck delay, the shortcut rules). Krake's window waits until the
+        key has been held longer than a tap (assistant_tap_ms)."""
+        name = self._hotkey_name()
+        if self.recording_active:
+            core.log.info("assistant key %s ignored: a dictation is running", name)
+            return
+        self.key_held = True
+        self.combo = False
+        self.press_time = press = time.monotonic()
+        self._press_toggle = False
+        self._assistant = {"press": press, "name": name, "listening": False, "over": False}
+        core.log.info("assistant key %s down", name)
+        self._begin(False)                 # reads a hand edit of config.json too
+        if not self.recording_active:      # no microphone or no model: said already
+            self._assistant["over"] = True
+            return
+        tap = core.assistant_tap(self.cfg)
+        if tap > 0:
+            QTimer.singleShot(round(tap * 1000), lambda: self._assistant_listen(press))
+        else:
+            self._assistant_listen(press)
+
+    def _assistant_listen(self, press):
+        """Held longer than a tap: Krake opens its window and shows that it listens."""
+        a = self._assistant
+        if a is None or a["press"] != press or a["over"] or not self.key_held or self.combo:
+            return
+        a["listening"] = True
+        self.krake_link.post(lambda k: k.listening(True), self._krake_failed(press))
+
+    def _assistant_quiet(self):
+        """Krake stops showing that it listens, if it was told it does."""
+        a = self._assistant
+        if a is not None and a["listening"]:
+            a["listening"] = False
+            self.krake_link.post(lambda k: k.listening(False))
+
+    def _krake_failed(self, press=0.0):
+        """A callback for Krake.post that reports a failed call to the GUI thread."""
+        def done(_result, error):
+            if error is not None:
+                self.bridge.assistant_failed.emit(_krake_problem(error), press)
+        return done
+
+    def _assistant_release(self):
+        a, self._assistant = self._assistant, None
+        self.key_held = False
+        self._duck_pending = None
+        held = time.monotonic() - a["press"]
+        core.log.info("assistant key %s up after %.2fs", a["name"], held)
+        if a["listening"]:
+            self.krake_link.post(lambda k: k.listening(False))
+        if a["over"]:
+            return                         # a shortcut, Esc, or Krake is not there
+        if not a["listening"] and held < core.assistant_tap(self.cfg):
+            # A tap: no take; the window opens, or closes if it is open.
+            if self.recording_active:
+                self._discard_take()
+                self.recording_active = False
+            self.set_status("ready", tr("Ready"))
+            self.krake_link.post(lambda k: k.toggle(), self._krake_failed())
+            return
+        if not self.recording_active:
+            return
+        min_hold = float(self.cfg.get("threshold", 0.0))
+        if min_hold > 0 and held < min_hold:
+            self._discard_take()
+            self.recording_active = False
+            self.set_status("ready", tr("Discarded (held {dur}s)", dur=f"{held:.1f}"))
+            return
+        self._assistant_take = True
+        self.stop_and_transcribe()
+        self.recording_active = False
+
+    def on_assistant_failed(self, why, press):
+        """Krake could not be reached: the take of that press is thrown
+        away (nothing is typed into the focused program) and a notice says why."""
+        a = self._assistant
+        if a is not None and a["press"] == press and not a["over"]:
+            a["listening"] = False         # nobody to tell that it stopped
+            if self.recording_active:
+                self._discard_take()
+                self.recording_active = False
+            a["over"] = True
+            self.set_status("ready", tr("Ready"))
+        core.log.warning("assistant key: %s", why)
+        self._notice(why)
+
+    def on_assistant_text(self, text):
+        """What the assistant key heard goes to Krake's message field (or is
+        sent at once, assistant_send), never into the focused program."""
+        self.last_text = text
+        self.last.setPlainText(text)
+        self.set_status("ready", tr("Ready"))
+        send = bool(self.cfg.get("assistant_send", False))
+
+        def done(result, error):
+            self.bridge.assistant_done.emit("failed:" + _krake_problem(error) if error else result, text)
+        self.krake_link.post(lambda k: k.deliver(text, send), done)
+
+    def on_assistant_done(self, result, text):
+        if self._release_t is not None:
+            core.log.info("assistant text (%d chars): %s, %.2fs after the take ended",
+                          len(text), result.split(":")[0], time.monotonic() - self._release_t)
+        if result in ("sent", "field"):
+            return
+        # Krake could not take it: the words are not lost, they are on the clipboard.
+        QApplication.clipboard().setText(text)
+        why = result[len("failed:"):] if result.startswith("failed:") else tr(
+            "This Krake cannot take dictated text yet.")
+        self._notice(why + " " + tr("The text is on the clipboard."))
+
+    def _notice(self, msg):
+        threading.Thread(target=core.notify, args=(msg, "normal", 5000), daemon=True).start()
 
     # ------------------------------------------------------------------ pie menu
     def start_recording(self, duck_now=True) -> bool:
@@ -2098,7 +2293,9 @@ class MainWindow(QMainWindow):
         live = self._end_live()
         # The window that has the focus now is the one that gets the text.
         learn, self._learn_take = getattr(self, "_learn_take", False), False
-        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, live, learn), daemon=True).start()
+        to_assistant, self._assistant_take = self._assistant_take, False
+        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, live, learn, to_assistant),
+                         daemon=True).start()
 
     def _discard_take(self):
         live = self._end_live()
@@ -2106,12 +2303,18 @@ class MainWindow(QMainWindow):
             live.cancel()
         self.recorder.finish(self.recorder.detach())
         self._restore_sound()
+        if self._assistant is not None:          # a shortcut, Esc: the assistant key is done too
+            self._assistant["over"] = True
+            self._assistant_quiet()
 
-    def _stop_and_transcribe_worker(self, take, live=None, learn=False):
+    def _stop_and_transcribe_worker(self, take, live=None, learn=False, to_assistant=False):
         # The window that has the focus now is the one that gets the text
         # (for the history), read while the trailing audio comes in.
         t = time.monotonic()
-        ctx = core.active_window() if history.enabled(self.cfg) else ("", "")
+        if to_assistant:
+            ctx = ("krake", tr("Assistant"))
+        else:
+            ctx = core.active_window() if history.enabled(self.cfg) else ("", "")
         # Short trailing buffer: PipeWire has ~50-100ms input latency and
         # people typically finish the last syllable *after* they release the
         # hotkey. Without this the last word tends to get clipped.
@@ -2158,7 +2361,10 @@ class MainWindow(QMainWindow):
         # On one line: a line break would be an Enter in a console and send half a sentence.
         text = " ".join(text.split())
         self._last_audio = audio        # for the learn key (learn.py); in memory only, until the next one
-        self.bridge.transcribed.emit(text)
+        if to_assistant:
+            self.bridge.assistant_text.emit(text)   # to Krake, never typed
+        else:
+            self.bridge.transcribed.emit(text)
         self._remember(text, secs, ctx)
 
     def _remember(self, text, secs, ctx):

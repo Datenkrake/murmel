@@ -485,4 +485,35 @@ DE = {
     "Step {n} of {total}": "Schritt {n} von {total}",
 
 
+    # The assistant key (assistant.py)
+    "Assistant": "Assistent",
+    "Assistant (Krake)": "Assistent (Krake)",
+    "Assistant key:": "Assistent-Taste:",
+    "Hold an assistant key and speak: the text goes into the message field of Krake's "
+    "conversation window instead of the program you are in. A short tap opens or closes the window.":
+        "Assistent-Taste halten und sprechen: Der Text kommt in das Nachrichtenfeld von Krakes "
+        "Gesprächsfenster statt in das Programm, in dem du bist. Kurz tippen öffnet oder schließt das Fenster.",
+    "For example the microphone key of a Keychron keyboard (MIC KEY),\n"
+    "and another key for keyboards without one. A key that already\n"
+    "dictates or learns stays with that.":
+        "Zum Beispiel die Mikrofontaste einer Keychron-Tastatur (MIC KEY)\n"
+        "und eine andere Taste für Tastaturen ohne sie. Eine Taste, die schon\n"
+        "diktiert oder lernt, bleibt dabei.",
+    "Send right away": "Gleich senden",
+    "Off: the text waits in the message field, so you can check it\n"
+    "and send it with Enter. On: it goes to the assistant at once.":
+        "Aus: Der Text wartet im Nachrichtenfeld, damit du ihn prüfen\n"
+        "und mit Enter senden kannst. An: Er geht sofort an den Assistenten.",
+    "A tap is shorter than:": "Tippen ist kürzer als:",
+    "Let go sooner, and the key only opens or closes the window.\n"
+    "Hold it longer, and it records. 0 = no tap: the window opens at once.":
+        "Früher losgelassen, öffnet oder schließt die Taste nur das Fenster.\n"
+        "Länger gehalten, nimmt sie auf. 0 = kein Tippen: Das Fenster öffnet sofort.",
+    "Krake is not running: the assistant key needs it.":
+        "Krake läuft nicht: Die Assistent-Taste braucht es.",
+    "This Krake does not know the assistant key yet: update Krake.":
+        "Dieses Krake kennt die Assistent-Taste noch nicht: Krake aktualisieren.",
+    "Krake did not answer: {err}": "Krake hat nicht geantwortet: {err}",
+    "This Krake cannot take dictated text yet.": "Dieses Krake kann noch keinen diktierten Text annehmen.",
+    "The text is on the clipboard.": "Der Text ist in der Zwischenablage.",
 }
