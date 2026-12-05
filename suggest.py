@@ -28,8 +28,9 @@ def history_words(entries, min_count=2):
 
 
 def joined(selected):
+    """Two words as one: the model likes to split compounds and names."""
     parts = selected.split()
-    if len(parts) < 2:
+    if len(parts) != 2:
         return []
     one = "".join(parts)
     return [one[0].upper() + one[1:].lower(), "-".join(parts)]
@@ -44,13 +45,14 @@ def suggestions(selected, sentence, terms=(), history=(), limit=LIMIT):
     out += _close(selected, terms)
     out += joined(selected)
     out += _close(selected, history, cutoff=0.8)
-    lang = spell.language_of(sentence)
+    lang = spell.language_of(sentence) if len(selected.split()) <= 2 else None
     if lang:
         probe = selected if " " not in selected else "".join(selected.split())
         if not spell.known(lang, probe):
             def like(w):
                 return difflib.SequenceMatcher(None, probe.lower(), w.lower()).ratio()
-            out += sorted((w for w in spell.suggest(lang, probe, n=10) if like(w) >= 0.6), key=like, reverse=True)
+            found = [w for w in spell.suggest(lang, probe, n=10) if like(w) >= 0.6 and not w.startswith("-")]
+            out += sorted(found, key=like, reverse=True)
     seen, unique = {selected.lower()}, []
     for s in out:
         if s and s.lower() not in seen:

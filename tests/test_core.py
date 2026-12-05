@@ -367,3 +367,10 @@ def test_corrections_offer_taught_words_joined_forms_and_frequent_words_first(mo
     assert suggest.suggestions("Postgress", "Die Datenbank ist Postgress", history=["PostgreSQL", "Postgres"]) \
         == ["Postgres", "PostgreSQL"]
     assert suggest.history_words([{"text": "Murmel und Murmel"}, {"text": "Krake"}]) == ["Murmel"]
+
+
+def test_only_two_words_are_joined_and_the_main_country_wins_a_tie():
+    import spell
+    import suggest
+    assert suggest.joined("Liste der offnen") == [] and suggest.joined("Daten Krake") == ["Datenkrake", "Daten-Krake"]
+    assert sorted(["de_BE", "de_DE", "en_AU", "en_US"], key=spell._rank)[:1][0] in ("de_DE", "en_US")

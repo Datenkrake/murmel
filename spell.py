@@ -43,15 +43,25 @@ _LIST_CB = ctypes.CFUNCTYPE(None, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_cha
                             ctypes.c_void_p)
 
 
+def _rank(tag):
+    """The system's own language first, then a language's main country
+    (de_DE, fr_FR, en_US) before the others (de_BE, en_AU)."""
+    import locale
+    own = (locale.getlocale()[0] or "").split(".")[0]
+    lang, _, region = tag.partition("_")
+    main = region == lang.upper() or tag == "en_US"
+    return (tag != own, not main, tag)
+
+
 def languages() -> list:
-    """The installed dictionaries' language tags, e.g. ["de_DE", "en_US"]."""
+    """The installed dictionaries' language tags, e.g. ["de_DE", "en_US"], the likeliest first."""
     lib = _load()
     if lib is None:
         return []
     found = []
     cb = _LIST_CB(lambda tag, *_: found.append(tag.decode()))
     lib.enchant_broker_list_dicts(_broker, cb, None)
-    return sorted(set(found))
+    return sorted(set(found), key=_rank)
 
 
 def _dict(tag):
