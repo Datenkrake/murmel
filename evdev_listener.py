@@ -24,6 +24,7 @@ Requires:
   - python3-evdev
   - membership in group `input` (sudo usermod -a -G input $USER; re-login)
 """
+import errno
 import glob
 import grp
 import os
@@ -110,10 +111,22 @@ def _open_if_useful(path):
     hotkeys. Left/right/middle mouse aren't in _KEY_MAP, so normal clicks
     still pass through to the OS untouched — evdev is passive-read only.
     """
+    d = evdev.InputDevice(path)
+    try:
+        useful = _is_useful(d)
+    except Exception:
+        d.close()   # gone between the open and the question: no leaked descriptor
+        raise
+    if useful:
+        return d
+    d.close()
+    return None
+
+
+def _is_useful(d):
     interesting_side_btns = {ecodes.BTN_SIDE, ecodes.BTN_EXTRA,
                              ecodes.BTN_FORWARD, ecodes.BTN_BACK, ecodes.BTN_TASK,
                              KEY_ASSISTANT}   # a device that only carries the Copilot key
-    d = evdev.InputDevice(path)
     # Skip only ydotool's own transient virtual keyboard to avoid a
     # typing feedback loop. Do NOT skip other uinput devices — Solaar's
     # "solaar-keyboard" is a virtual re-emitter for Logitech hardware
@@ -121,8 +134,7 @@ def _open_if_useful(path):
     # events on this setup.
     name = (d.name or "").lower()
     if "ydotool" in name:
-        d.close()
-        return None
+        return False
     all_caps = d.capabilities()
     caps = set(all_caps.get(ecodes.EV_KEY, []))
     is_keyboard = ecodes.KEY_A in caps and ecodes.KEY_Z in caps and ecodes.KEY_LEFTCTRL in caps
@@ -132,10 +144,7 @@ def _open_if_useful(path):
     # are only forwarded while track_motion is set, so the cost is a
     # dict lookup per event the rest of the time.
     is_pointer = ecodes.REL_X in set(all_caps.get(ecodes.EV_REL, []))
-    if is_keyboard or is_useful_mouse or is_pointer:
-        return d
-    d.close()
-    return None
+    return is_keyboard or is_useful_mouse or is_pointer
 
 
 def _list_nodes():
@@ -151,12 +160,28 @@ def _list_nodes():
 
 
 class _Dev:
-    """One device being read, and the key codes that are down on it."""
-    __slots__ = ("path", "node", "device", "down")
+    """One device being read, and the key codes that are down on it. `fd` is
+    the descriptor it was opened with: evdev sets device.fd to -1 on close."""
+    __slots__ = ("path", "node", "device", "fd", "file", "down")
 
     def __init__(self, path, node, device):
         self.path, self.node, self.device = path, node, device
+        self.fd = device.fd
+        self.file = self._file()
         self.down = set()
+
+    def _file(self):
+        """What the descriptor refers to, or None when it is not open."""
+        try:
+            st = os.fstat(self.fd)
+        except (OSError, ValueError):
+            return None
+        return st.st_dev, st.st_ino
+
+    def is_open(self):
+        """False once the descriptor is closed, by evdev or behind its back
+        (and its number perhaps reused for another file)."""
+        return getattr(self.device, "fd", -1) == self.fd and self._file() == self.file
 
 
 class _Devices:
@@ -189,20 +214,40 @@ class _Devices:
                 device = self._open(path)
             except OSError:
                 continue   # not readable (yet): try again on the next scan
+            except Exception as e:
+                # Gone halfway through the open, or a device evdev cannot
+                # describe: this node only, and again on the next scan.
+                log.debug("input device %s not opened: %s", path, e)
+                continue
             if device is None:
                 self._skipped[path] = node
                 continue
             dev = _Dev(path, node, device)
-            self.by_fd[device.fd] = dev
+            stale = self.by_fd.get(dev.fd)
+            if stale is not None:
+                # The number of a descriptor closed behind our back, reused
+                # for this one: the old device is gone.
+                self.by_fd.pop(dev.fd)
+                removed.append(stale)
+            self.by_fd[dev.fd] = dev
             added.append(dev)
         return added, removed
 
     def drop(self, dev):
-        self.by_fd.pop(dev.device.fd, None)
-        try:
-            dev.device.close()
-        except Exception:
-            pass
+        if self.by_fd.get(dev.fd) is dev:
+            del self.by_fd[dev.fd]
+        if dev.is_open():
+            try:
+                dev.device.close()
+            except Exception:
+                pass
+
+    def drop_closed(self):
+        """Drop the devices whose descriptor is no longer open. Returns them."""
+        closed = [dev for dev in list(self.by_fd.values()) if not dev.is_open()]
+        for dev in closed:
+            self.drop(dev)
+        return closed
 
     def close(self):
         for dev in list(self.by_fd.values()):
@@ -261,59 +306,105 @@ def translate(ev, held):
 class Listener:
     """Drop-in replacement for pynput.keyboard.Listener."""
 
-    def __init__(self, on_press=None, on_release=None, on_move=None):
+    def __init__(self, on_press=None, on_release=None, on_move=None, make_devices=None):
         self._on_press = on_press
         self._on_release = on_release
         self._on_move = on_move          # on_move("rel", dx, dy) from mouse motion
         self.track_motion = False        # gui.py sets this while the hotkey is held
+        self._make_devices = make_devices or _Devices
         self._devices = None
         self._thread = None
-        self._stop_r = None
         self._stop_w = None
         self.daemon = True
 
     def start(self):
-        self._devices = _Devices()
-        self._devices.rescan()
-        if not self._devices.by_fd:
+        devices = self._make_devices()
+        devices.rescan()
+        if not devices.by_fd:
+            devices.close()
             raise RuntimeError(no_access_reason())
-        self._stop_r, self._stop_w = os.pipe()
-        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._devices = devices
+        # The thread owns the read end and closes it; stop() owns the write end.
+        stop_r, self._stop_w = os.pipe()
+        self._thread = threading.Thread(target=self._run, args=(stop_r, devices), daemon=True)
         self._thread.start()
 
-    def _run(self):
-        devices = self._devices
+    def _run(self, stop_r, devices):
+        """Read the devices until stop(). Nothing that happens to a device, and
+        no surprise in a scan, ends this thread: a listener that died would
+        leave Murmel running but deaf to its hotkey."""
         held = set()   # codes currently down, across all keyboards (for the Copilot macro)
         next_scan = time.monotonic() + RESCAN_SECONDS
         try:
             while True:
-                timeout = max(0.0, next_scan - time.monotonic())
-                r, _, _ = select.select([self._stop_r, *devices.by_fd], [], [], timeout)
-                if self._stop_r in r:
-                    return
-                for fd in r:
-                    dev = devices.by_fd.get(fd)
-                    if dev is None:
-                        continue
-                    try:
-                        for ev in dev.device.read():
-                            self._handle(dev, ev, held)
-                    except BlockingIOError:
-                        pass
-                    except OSError:
-                        # Unplugged (ENODEV): let go of it right away, or
-                        # select() reports the dead descriptor forever.
-                        devices.drop(dev)
-                        self._gone(dev, held)
-                if time.monotonic() >= next_scan:
-                    added, removed = devices.rescan()
-                    for dev in removed:
-                        self._gone(dev, held)
-                    for dev in added:
-                        log.info("input device added: %s (%s)", dev.device.name, dev.path)
-                    next_scan = time.monotonic() + RESCAN_SECONDS
+                try:
+                    timeout = max(0.0, next_scan - time.monotonic())
+                    ready = self._wait(stop_r, devices, timeout)
+                    if ready is None:
+                        return
+                    for dev, mask in ready:
+                        self._read(devices, dev, mask, held)
+                    if time.monotonic() >= next_scan:
+                        next_scan = time.monotonic() + RESCAN_SECONDS
+                        self._rescan(devices, held)
+                except Exception:
+                    log.exception("keyboard listener: unexpected error; going on")
+                    time.sleep(0.5)   # no busy loop should the error repeat
         finally:
             devices.close()
+            try:
+                os.close(stop_r)
+            except OSError:
+                pass
+
+    def _wait(self, stop_r, devices, timeout):
+        """Wait for input. Returns [(dev, poll mask)], or None once stop()
+        was called. poll(), unlike select(), reports a descriptor that is no
+        longer open (POLLNVAL) instead of failing on the whole set, and has
+        no limit on descriptor numbers."""
+        poller = select.poll()
+        poller.register(stop_r, select.POLLIN)
+        for fd in devices.by_fd:
+            poller.register(fd, select.POLLIN)
+        try:
+            events = poller.poll(timeout * 1000)
+        except InterruptedError:
+            return []
+        if any(fd == stop_r for fd, _ in events):
+            return None
+        return [(devices.by_fd[fd], mask) for fd, mask in events if fd in devices.by_fd]
+
+    def _read(self, devices, dev, mask, held):
+        if mask & select.POLLNVAL or not dev.is_open():
+            # Closed under us: forget it; the next scan opens the node again.
+            self._lose(devices, dev, held)
+            return
+        try:
+            for ev in dev.device.read():
+                self._handle(dev, ev, held)
+        except BlockingIOError:
+            pass
+        except OSError as e:
+            # Unplugged (ENODEV) or the like: let go of it right away, or
+            # poll() reports the dead descriptor forever.
+            if e.errno != errno.EINTR:
+                self._lose(devices, dev, held)
+            return
+        if mask & (select.POLLERR | select.POLLHUP):
+            self._lose(devices, dev, held)   # hung up with nothing to read
+
+    def _rescan(self, devices, held):
+        for dev in devices.drop_closed():
+            self._gone(dev, held)
+        added, removed = devices.rescan()
+        for dev in removed:
+            self._gone(dev, held)
+        for dev in added:
+            log.info("input device added: %s (%s)", getattr(dev.device, "name", "?"), dev.path)
+
+    def _lose(self, devices, dev, held):
+        devices.drop(dev)
+        self._gone(dev, held)
 
     def _gone(self, dev, held):
         """A device went away: release what was still down on it, so neither
@@ -352,23 +443,23 @@ class Listener:
                 print(f"evdev callback error: {e}", file=sys.stderr)
 
     def stop(self):
-        stop_r, stop_w = self._stop_r, self._stop_w
+        """End the thread and let go of every device. The thread closes its
+        own end of the pipe, so nothing it may still wait on is closed or
+        cleared under it (that was the TypeError in select() on every
+        restart of the listener)."""
+        stop_w, self._stop_w = self._stop_w, None
         if stop_w is None:
             return
-        self._stop_r = None
-        self._stop_w = None
         try:
             os.write(stop_w, b"x")
-        except Exception:
+        except OSError:
             pass
-        # Join BEFORE closing fds so select() can't race a closed descriptor.
         if self._thread:
             self._thread.join(timeout=2)
-        for fd in (stop_r, stop_w):
-            try:
-                os.close(fd)
-            except Exception:
-                pass
+        try:
+            os.close(stop_w)
+        except OSError:
+            pass
 
     def join(self):
         if self._thread:
