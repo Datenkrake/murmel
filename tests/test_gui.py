@@ -435,6 +435,8 @@ def test_a_socket_command_runs_after_the_socket_is_done_with(window, app, monkey
     assert wait_for(lambda: calls, app)
     assert calls == [("settings", [])]
     server.close()
+    from PyQt6.QtCore import QEvent
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)   # the closed connection, now
 
 
 def test_tray_start_and_minimize_keep_the_window_off_the_taskbar(window, app, monkeypatch):
