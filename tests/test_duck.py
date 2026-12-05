@@ -295,3 +295,13 @@ def test_the_cancellers_copies_are_never_turned_down(pulse):
     assert pulse.streams[7]["volume"] == [10000, 10000]
     duck.restore()
     duck.wait()
+
+
+def test_leaving_this_computers_sound_alone_still_cancels_the_room(mass, pulse):
+    in_room("cancel")
+    take("off")
+    assert pulse.streams[7]["volume"] == [50000, 50000]            # this computer: left alone
+    assert mass.players["spiel"]["group_members"] == ["spiel", "me"]  # the room: joined
+    assert mass.players["spiel"]["volume_level"] == 5               # and turned down while settling
+    done()
+    assert mass.players["spiel"]["volume_level"] == 25

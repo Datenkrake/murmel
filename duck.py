@@ -143,14 +143,15 @@ def _write_state():
 def _duck(mode):
     if _saved:                      # still ducked from a take before: keep the first volumes
         return
-    try:
-        _duck_local(mode)           # first: it is the quick one
-    except Exception:   # noqa: BLE001 - Music Assistant still gets its turn
-        core.log.exception("ducking this computer's sound failed")
-    _write_state()
+    if mode in ("lower", "mute"):
+        try:
+            _duck_local(mode)       # first: it is the quick one
+        except Exception:   # noqa: BLE001 - Music Assistant still gets its turn
+            core.log.exception("ducking this computer's sound failed")
+        _write_state()
     if ma.configured():
         try:
-            _duck_ma(mode)
+            _duck_ma("mute" if mode == "mute" else "lower")
         except Exception:   # noqa: BLE001
             core.log.exception("ducking Music Assistant failed")
     _write_state()
@@ -185,9 +186,10 @@ def _safely(fn, *args):
 
 
 def duck(mode):
-    """Turn the other sound down ("lower") or off ("mute"); "off" does nothing."""
-    if mode in ("lower", "mute"):
-        _worker.submit(_safely, _duck, mode)
+    """A take starts: this computer's sound down ("lower"), off ("mute") or
+    left alone ("off"). The room you are in follows its own mode (room.py)
+    either way; "off" turns it down rather than mute it when it is to duck."""
+    _worker.submit(_safely, _duck, mode)
 
 
 def restore():
