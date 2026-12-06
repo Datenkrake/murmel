@@ -159,6 +159,29 @@ for a tap (then, if the bar shows, `Raise("krake-launcher", true)` on Krake's pa
 `InsertText` gets sent text through the Agent's socket (`$XDG_RUNTIME_DIR/krake-agent.sock`,
 session `assistant`) and the text to check on the clipboard.
 
+**A key for the conversation window** is not Murmel's: a desktop shortcut calls Krake's
+`ToggleConversation()` (the window opens, or closes if it is in front). On the Keychron K8 Pro the
+light-bulb key at the top right (right of the Mic key) sends Ctrl+Q out of the box, which would
+quit the program in front. Remap it to F18 in the [Keychron Launcher](https://launcher.keychron.com)
+(WebHID: Chrome or Brave; *Keymap*, the light-bulb key, *F18*, on the layer you type on). X calls
+F18 `XF86Launch9`, which nothing else binds. Then, on Cinnamon (it takes the key for itself, so
+the program in front never gets it):
+
+```bash
+b=/org/cinnamon/desktop/keybindings/custom-keybindings/krake-conversation/
+gsettings set org.cinnamon.desktop.keybindings.custom-keybinding:$b name 'Krake conversation'
+gsettings set org.cinnamon.desktop.keybindings.custom-keybinding:$b binding "['XF86Launch9']"
+gsettings set org.cinnamon.desktop.keybindings.custom-keybinding:$b command \
+  'gdbus call --session --dest de.datenkrake.Krake --object-path /de/datenkrake/Krake --method de.datenkrake.Krake.ToggleConversation'
+python3 - <<'EOF'   # add it to the list of custom shortcuts, once
+import ast, subprocess
+key = ["org.cinnamon.desktop.keybindings", "custom-list"]
+names = ast.literal_eval(subprocess.check_output(["gsettings", "get", *key], text=True).replace("@as ", ""))
+if "krake-conversation" not in names:
+    subprocess.check_call(["gsettings", "set", *key, str(names + ["krake-conversation"])])
+EOF
+```
+
 ## Run from source
 
 ```bash
