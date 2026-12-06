@@ -57,6 +57,12 @@ DE = {
     "Mode:": "Modus:",
     "Hotkey:": "Hotkey:",
     "Also with:": "Auch mit:",
+    "Krake › Keys…": "Krake › Tasten…",
+    "All keys, with Krake's and Cinnamon's:": "Alle Tasten, mit denen von Krake und Cinnamon:",
+    "Opens Krake's Keys window: Murmel's keys with Krake's and\n"
+    "Cinnamon's, clashes shown, a key set by pressing it.":
+        "Öffnet Krakes Fenster Tasten: Murmels Tasten mit denen von Krake\n"
+        "und Cinnamon, Überschneidungen sichtbar, eine Taste durch Drücken gesetzt.",
     "Another hotkey that works just like the first, for example the\nmicrophone key of a Keychron keyboard (MIC KEY).":
         "Eine weitere Taste, die genauso funktioniert wie die erste, zum Beispiel die\nMikrofontaste einer Keychron-Tastatur (MIC KEY).",
     "Model:": "Modell:",

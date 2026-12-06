@@ -960,3 +960,168 @@ def test_a_hand_edit_survives_murmel_saving_for_something_else(window, monkeypat
     path.write_text(json.dumps({"duck_delay_ms": 350}))
     window.on_trailing_space_changed(not window.cfg.get("trailing_space", True))
     assert saved[-1]["duck_delay_ms"] == 350
+
+
+# --- Krake's Keys window: Murmel's keys changed, paused and recorded from outside ---------
+
+MOUSE_TASK = ("mouse", "task")
+
+
+class CapturingListener(FakeListener):
+    def __init__(self, on_press, on_release):
+        self.on_press, self.on_release = on_press, on_release
+
+
+@pytest.fixture
+def keyed(window, monkeypatch, tmp_path):
+    """The window with its listener's callbacks at hand, its key the mouse's
+    task button (a sentinel, unlike pynput's dummy keys) and its config.json in tmp_path."""
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(core, "CONFIG_PATH", path)
+    listeners = []
+    monkeypatch.setattr(gui, "_make_listener",
+                        lambda p, r: listeners.append(CapturingListener(p, r)) or listeners[-1])
+    window.cfg["key"] = "mouse_task"
+    window.restart_listener()
+    window.listener_now = lambda: listeners[-1]
+    window.config_path = path
+    return window
+
+
+def krake_writes(path, **keys):
+    """Krake's Keys window: only the key fields change in config.json."""
+    cfg = json.loads(path.read_text()) if path.exists() else {}
+    cfg.update(keys)
+    path.write_text(json.dumps(cfg, indent=2))
+
+
+def test_reload_keys_after_a_hand_edit_changes_what_starts_a_take(keyed):
+    krake_writes(keyed.config_path, key="mic_key")
+    reply = gui.Reply()
+    keyed.remote_command("reload-keys", reply)
+    assert reply.answer == "ok" and keyed.cfg["key"] == "mic_key"
+    keyed.listener_now().on_press(MOUSE_TASK)
+    assert not keyed.recording_active                    # the old key does nothing now
+    keyed.listener_now().on_press(core.MIC_KEY)
+    assert keyed.recording_active                        # the new one starts a take
+    keyed.cancel_recording()
+
+
+def test_reload_keys_waits_for_a_running_take(keyed, app):
+    keyed.listener_now().on_press(MOUSE_TASK)            # a toggle take runs
+    keyed.listener_now().on_release(MOUSE_TASK)
+    krake_writes(keyed.config_path, key="mic_key")
+    assert keyed.reload_keys(retry_ms=10) is False and keyed.cfg["key"] == "mouse_task"
+    keyed.cancel_recording()
+    assert wait_for(lambda: keyed.cfg["key"] == "mic_key", app)
+
+
+def test_a_save_after_a_hand_edit_keeps_the_edited_keys(keyed, monkeypatch):
+    saved = []
+    monkeypatch.setattr(core, "save_config", lambda c: saved.append(dict(c)))
+    krake_writes(keyed.config_path, key="mic_key", assistant_keys=["super"])
+    keyed.select_room("")                                # no change: nothing saved
+    keyed.on_trailing_space_changed(not keyed.cfg.get("trailing_space", True))
+    assert saved[-1]["key"] == "mic_key" and saved[-1]["assistant_keys"] == ["super"]
+    assert keyed.cfg["key"] == "mouse_task"              # until reload-keys, Murmel's own
+
+
+def test_the_welcome_s_key_is_saved(keyed, monkeypatch):
+    saved = []
+    monkeypatch.setattr(core, "save_config", lambda c: saved.append(dict(c)))
+    krake_writes(keyed.config_path, key="mic_key")
+    keyed._welcome_save({"key": "f9"})
+    assert saved[-1]["key"] == "f9"
+
+
+def test_settings_show_the_file_s_keys_and_keep_those_left_alone(keyed, monkeypatch):
+    saved, seen = [], []
+    monkeypatch.setattr(core, "save_config", lambda c: saved.append(dict(c)))
+    for name in ("_apply_sound_setup", "_select_local_model", "_preload_local_if_needed", "_make_pill"):
+        monkeypatch.setattr(keyed, name, lambda: None)
+    monkeypatch.setattr(gui.duck, "configure", lambda cfg: None)
+    krake_writes(keyed.config_path, key="mic_key")
+
+    def exec_(dlg):
+        seen.append(dlg.key_box.currentData())
+        dlg.learn_key_boxes[0].setCurrentIndex(dlg.learn_key_boxes[0].findData("f9"))   # the user's change
+        krake_writes(keyed.config_path, key="copilot")  # Krake's, while Settings is open
+        return gui.QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(gui.SettingsDialog, "exec", exec_)
+    keyed.open_settings()
+    assert seen == ["mic_key"]
+    assert saved[-1]["key"] == "copilot" and saved[-1]["learn_keys"] == ["f9"]
+    assert keyed.cfg["key"] == "copilot"
+
+
+def test_paused_keys_start_nothing_until_resumed(keyed):
+    keyed.remote_command("pause-keys", gui.Reply())
+    keyed.listener_now().on_press(MOUSE_TASK)
+    keyed.listener_now().on_release(MOUSE_TASK)
+    assert not keyed.recording_active
+    reply = gui.Reply()
+    keyed.remote_command("resume-keys", reply)
+    assert reply.answer == "ok"
+    keyed.listener_now().on_press(MOUSE_TASK)
+    assert keyed.recording_active
+    keyed.cancel_recording()
+
+
+def test_record_key_answers_the_key_and_starts_no_take(keyed, app):
+    reply = gui.Reply()
+    keyed.remote_command("record-key", reply)
+    keyed.listener_now().on_press(MOUSE_TASK)            # Murmel's own hotkey
+    assert wait_for(lambda: reply.answer, app)
+    assert reply.answer == "mouse_task" and not keyed.recording_active
+    keyed.listener_now().on_release(MOUSE_TASK)
+    assert not keyed.recording_active
+
+
+def test_record_key_gives_up_when_krake_hangs_up(keyed, app):
+    reply = gui.Reply()
+    keyed.remote_command("record-key", reply)
+    reply.closed()
+    assert not keyed._gate.recording() and reply.answer is None
+
+
+def test_the_keys_commands_answer_on_the_socket(keyed, app, monkeypatch):
+    import socket
+    monkeypatch.setattr(gui, "SHOW_SERVER", f"brepper-test-{time.monotonic_ns()}")
+    server = gui.listen_for_show(keyed)
+
+    def ask(command, then=None):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:   # as Krake asks
+            sock.connect(server.fullServerName())
+            sock.sendall(command + b"\n")
+            sock.setblocking(False)
+            got = []
+
+            def answered():
+                try:
+                    chunk = sock.recv(65536)
+                except BlockingIOError:
+                    if then and keyed._gate.recording():
+                        then()
+                    return False
+                got.append(chunk)
+                return chunk == b""                     # Murmel closed it
+            assert wait_for(answered, app)
+            return b"".join(got).decode()
+
+    names = json.loads(ask(b"key-names"))
+    assert {"name": "mouse_task", "label": "Mouse: task"} in names
+    assert ask(b"record-key", then=lambda: keyed.listener_now().on_press(core.MIC_KEY)) == "mic_key\n"
+    assert ask(b"pause-keys") == "ok\n" and keyed._gate.paused()
+    assert ask(b"resume-keys") == "ok\n" and not keyed._gate.paused()
+    server.close()
+
+
+def test_under_krake_settings_lead_to_krake_s_keys_window(app, monkeypatch):
+    calls = []
+    monkeypatch.setattr(gui.assistant, "call", lambda method, *a, **kw: calls.append(method))
+    assert not hasattr(gui.SettingsDialog(dict(core.DEFAULT_CONFIG)), "krake_keys_btn")
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG), krake=True)
+    dlg.krake_keys_btn.click()
+    assert wait_for(lambda: calls, app) and calls == ["ShowKeys"]
+    assert dlg.key_box.isEnabled()                        # Murmel's own fields stay

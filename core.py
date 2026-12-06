@@ -440,6 +440,25 @@ def reread_settings(cfg, names, path=None) -> bool:
     return changed
 
 
+# The fields that hold Murmel's keys. Krake's Keys window writes them into
+# config.json while Murmel runs (and sends reload-keys); a save for anything
+# else takes them from the file, so it never puts back keys Murmel did not set.
+KEY_FIELDS = ("key", "extra_keys", "assistant_keys", "learn_keys", "paste_last_key", "copy_last_key")
+
+
+def read_fields(names, path=None) -> dict:
+    """The fields of `names` that config.json has, as it has them; {} when
+    the file is missing or no JSON object."""
+    path = path or CONFIG_PATH
+    try:
+        saved = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(saved, dict):
+        return {}
+    return {name: saved[name] for name in names if name in saved}
+
+
 def save_config(cfg):
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     CONFIG_PATH.write_text(json.dumps(cfg, indent=2))

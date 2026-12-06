@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Murmel GUI — PyQt6 app for voice dictation on Linux (X11)."""
+import json
 import os
 import re
 import struct
@@ -29,6 +30,7 @@ import mute
 import echo
 import history
 import i18n
+import keygate
 import ma
 import room
 import speaking
@@ -188,6 +190,7 @@ class Bridge(QObject):
     copy_last = pyqtSignal()
     history_changed = pyqtSignal()
     learn = pyqtSignal(str, object)         # what a take with the learn key heard, its audio
+    key_recorded = pyqtSignal(object, str)  # record-key: the connection to answer, the answer
     assistant_text = pyqtSignal(str)        # what a take with the assistant key heard
     assistant_failed = pyqtSignal(str, float)   # Krake could not be reached: why, the press it was for
     assistant_done = pyqtSignal(str, str)   # how the text reached Krake (Krake.deliver), the text
@@ -202,11 +205,12 @@ class SettingsDialog(QDialog):
 
     TAB_GENERAL, TAB_SOUND, TAB_PRIVACY, TAB_ADVANCED = range(4)
 
-    def __init__(self, cfg, parent=None):
+    def __init__(self, cfg, parent=None, krake=False):
         super().__init__(parent)
         self.setWindowTitle(tr("Murmel — Settings"))
         self.setMinimumWidth(640)
         self.cfg = dict(cfg)
+        self.krake = krake           # run by Krake (--krake): its Keys window has every key
 
         # Four pages: what everybody sets once (General), other sound while
         # you dictate (Sound), what is kept (Privacy) and the knobs only some
@@ -326,6 +330,14 @@ class SettingsDialog(QDialog):
         self.form.addRow(tr("Language:"), self.lang_box)
 
         self.form = self._card_form(tr("Dictation"), cards=self._general_cards)
+        if self.krake:
+            # Krake's Keys window: Murmel's keys beside Krake's and Cinnamon's,
+            # pressed rather than picked. Murmel's own fields below stay.
+            self.krake_keys_btn = QPushButton(tr("Krake › Keys…"))
+            self.krake_keys_btn.setToolTip(tr("Opens Krake's Keys window: Murmel's keys with Krake's and\n"
+                                              "Cinnamon's, clashes shown, a key set by pressing it."))
+            self.krake_keys_btn.clicked.connect(self.open_krake_keys)
+            self.form.addRow(tr("All keys, with Krake's and Cinnamon's:"), self.krake_keys_btn)
         self.key_box = QComboBox()
         for k in core.KEY_MAP:
             self.key_box.addItem(k.upper().replace("_", " "), k)
@@ -857,6 +869,16 @@ class SettingsDialog(QDialog):
     def _chosen_hotkeys(self):
         """The hotkeys chosen in the dialog, main one first, as core.hotkeys gives them."""
         return core.hotkeys(self._chosen_cfg())
+
+    @staticmethod
+    def open_krake_keys():
+        """Krake's Keys window (ShowKeys on D-Bus), on a thread: the dialog never waits for D-Bus."""
+        def run():
+            try:
+                assistant.call("ShowKeys")
+            except assistant.KrakeError as e:
+                core.log.warning("Krake's Keys window did not open: %s", e)
+        threading.Thread(target=run, daemon=True).start()
 
     def _update_extra_key_rows(self):
         """The fields for more hotkeys: every one that holds a key, and one empty one after them."""
@@ -1536,6 +1558,9 @@ class MainWindow(QMainWindow):
         self.bridge.assistant_text.connect(self.on_assistant_text)
         self.bridge.assistant_failed.connect(self.on_assistant_failed)
         self.bridge.assistant_done.connect(self.on_assistant_done)
+        self.bridge.key_recorded.connect(self._on_key_recorded)
+        self._gate = keygate.KeyGate(esc=ESC)    # holds the keys still while Krake records one
+        self._record_session = None
         self.krake_link = assistant.Krake()      # the assistant key's calls to Krake
         self._assistant = None           # the assistant key's hold: {"press", "name", "listening", "over"}
         self._assistant_take = False     # the take being transcribed goes to the assistant
@@ -1783,7 +1808,7 @@ class MainWindow(QMainWindow):
     def _welcome_save(self, values: dict):
         """A step of the welcome is done: keep its settings and use them now."""
         self.cfg.update(values)
-        self._save_config()
+        self._save_config(mine=values)
         self.restart_listener()
         self.update_info()
         self._preload_local_if_needed()
@@ -1849,9 +1874,11 @@ class MainWindow(QMainWindow):
             open_dlg.activateWindow()
             return
         core.reread_settings(self.cfg, core.LIVE_SETTINGS)     # shows a hand edit of config.json
+        self.reload_keys(retry_ms=0)                           # and the keys as Krake's Keys window set them
         # In Krake there is no main window to sit on: Settings is a window of its own.
-        dlg = SettingsDialog(self.cfg, None if self.krake else self)
+        dlg = SettingsDialog(self.cfg, None if self.krake else self, krake=self.krake)
         dlg.tabs.setCurrentIndex(tab)
+        shown = dlg.values()                        # the keys as shown: what the user changes is Murmel's
         self._settings_dlg = dlg
         try:
             accepted = dlg.exec() == QDialog.DialogCode.Accepted
@@ -1860,7 +1887,12 @@ class MainWindow(QMainWindow):
         if accepted:
             old_lang = i18n.language()
             old_room = room.selected(self.cfg)
-            self.cfg.update(dlg.values())
+            values = dlg.values()
+            # A key the dialog left as it showed it stays as config.json has it
+            # now: Krake's Keys window may have changed it meanwhile.
+            mine = [f for f in core.KEY_FIELDS if values.get(f) != shown.get(f)]
+            values.update(core.read_fields([f for f in core.KEY_FIELDS if f not in mine]))
+            self.cfg.update(values)
             self._sync_output_controls()
             if room.selected(self.cfg) != old_room:
                 duck.leave_room()                   # the group of the room before
@@ -1950,6 +1982,8 @@ class MainWindow(QMainWindow):
             if injected:
                 return
             try:
+                if self._gate.press(k):
+                    return                   # Krake records a key: Murmel holds still
                 what = route_key(k, self._target_keys, self.recorder.recording, paste_keys, copy_keys)
                 if what == "hotkey":
                     self._last_hotkey = k
@@ -1974,6 +2008,8 @@ class MainWindow(QMainWindow):
             if injected:
                 return
             try:
+                if self._gate.release(k):
+                    return
                 if k in self._target_keys:
                     self.bridge.hotkey_release.emit(k in toggle_keys)
             except Exception:
@@ -2027,10 +2063,37 @@ class MainWindow(QMainWindow):
             return
         self._begin(toggle)
 
-    def _save_config(self):
-        """Save, keeping a hand edit of config.json in the settings read live."""
+    def _save_config(self, mine=()):
+        """Save, keeping a hand edit of config.json in the settings read live,
+        and the keys as the file has them (Krake's Keys window writes them):
+        only the key fields in `mine`, which Murmel itself just set, are
+        written from memory. Until reload-keys, Murmel goes on with its own."""
         core.reread_settings(self.cfg, core.LIVE_SETTINGS)
-        core.save_config(self.cfg)
+        keep = [f for f in core.KEY_FIELDS if f not in mine]
+        core.save_config({**self.cfg, **core.read_fields(keep)})
+
+    def _take_running(self) -> bool:
+        """A hotkey held, a take recording or the assistant key's hold."""
+        return bool(self.key_held or self.recording_active or self.recorder.recording
+                    or self._assistant is not None)
+
+    def reload_keys(self, retry_ms=500) -> bool:
+        """Take the key fields from config.json (Krake's Keys window changed
+        them) and rebuild the listener if they differ. A running take is not
+        cut off: the reload waits until it is over. True if keys changed now."""
+        if self._take_running():
+            if retry_ms:
+                QTimer.singleShot(retry_ms, lambda: self.reload_keys(retry_ms))
+            return False
+        saved = core.read_fields(core.KEY_FIELDS)
+        changed = {f: v for f, v in saved.items() if v != self.cfg.get(f)}
+        if not changed:
+            return False
+        core.log.info("keys from config.json: %s", ", ".join(f"{f}={v!r}" for f, v in changed.items()))
+        self.cfg.update(changed)
+        self.restart_listener()
+        self.update_info()
+        return True
 
     def _duck_delay(self) -> float:
         """duck_delay_ms in seconds, a hand edit of config.json included."""
@@ -2779,9 +2842,22 @@ class MainWindow(QMainWindow):
         """Something brings the window back: its own tray icon, or Krake."""
         return self.krake or (self.tray is not None and self.tray.isVisible())
 
-    def remote_command(self, command):
+    def remote_command(self, command, reply=None):
         """A command from another program through the show socket: a second
-        start sends "show", Krake's Murmel menu sends the others."""
+        start sends "show", Krake's Murmel menu and Keys window the others.
+        reply: the connection's Reply, for the commands that answer a line
+        (KEY_COMMANDS)."""
+        reply = reply or Reply()
+        keys = {
+            "reload-keys": lambda: (self.reload_keys(), reply.send("ok")),
+            "pause-keys": lambda: (self._gate.pause(), core.log.info("keys paused for Krake"), reply.send("ok")),
+            "resume-keys": lambda: (self._gate.resume(), core.log.info("keys resumed"), reply.send("ok")),
+            "key-names": lambda: reply.send(json.dumps(keygate.key_names())),
+            "record-key": lambda: self.record_key(reply),
+        }
+        if command in keys:
+            keys[command]()
+            return
         actions = {
             "show": self.show_window,
             "paste-last": lambda: self.paste_last(refocus=True),
@@ -2797,6 +2873,22 @@ class MainWindow(QMainWindow):
             core.log.warning("unknown command on the show socket: %r", command)
             return
         action()
+
+    def record_key(self, reply):
+        """Krake records one of Murmel's keys: the next key the listener sees,
+        by name, answered on Krake's connection (keygate.py)."""
+        session = object()
+        self._record_session = session
+        core.log.info("recording a key for Krake")
+        self._gate.record(lambda answer: self.bridge.key_recorded.emit(reply, answer))
+        # Krake hung up (its window closed): nobody to answer, keys back.
+        reply.on_close(lambda: self._record_session is session and self._gate.stop_record())
+        QTimer.singleShot(int(keygate.RECORD_MAX_S * 1000),
+                          lambda: self._record_session is session and self._gate.stop_record(keygate.TIMEOUT))
+
+    def _on_key_recorded(self, reply, answer):
+        core.log.info("key recorded for Krake: %s", answer)
+        reply.send(answer)
 
     def closeEvent(self, event):
         """Closing the window by hand (its X, Alt+F4) hides it into the tray:
@@ -2821,6 +2913,10 @@ class MainWindow(QMainWindow):
 
 
 SHOW_SERVER = "brepper-dictate-show"
+# The show socket's commands for Krake's Keys window; each answers one line
+# on its connection and closes it (Reply): "ok", the key names as JSON, or
+# the recorded key's name, "cancel", "unknown" or "timeout".
+KEY_COMMANDS = ("reload-keys", "pause-keys", "resume-keys", "key-names", "record-key")
 
 # Krake: the workstation's tray menu, which can run Murmel as a systemd user
 # service (murmel.service). It starts Murmel with --krake and switches it On
@@ -2873,6 +2969,35 @@ def ask_running_to_show():
     return True
 
 
+class Reply:
+    """A show-socket connection that waits for an answer: one line, then
+    Murmel closes it. Krake sends "<command>\\n" and reads until the close;
+    a command that answers nothing leaves the connection to its sender."""
+
+    def __init__(self, write=None):
+        self._write = write
+        self._closers = []
+        self.answer = None
+
+    def send(self, line):
+        if self.answer is not None:
+            return                       # one answer per connection
+        self.answer = line
+        if self._write is not None:
+            self._write(line)
+
+    def on_close(self, fn):
+        self._closers.append(fn)
+
+    def closed(self):
+        closers, self._closers = self._closers, []
+        for fn in closers:
+            try:
+                fn()
+            except Exception:
+                core.log.exception("show socket: on close")
+
+
 def listen_for_show(win):
     """The other half of ask_running_to_show. Returns the server (keep it)."""
     from PyQt6.QtNetwork import QLocalServer
@@ -2903,6 +3028,16 @@ def listen_for_show(win):
         # "<command>\n", or plain "show" from an older second start.
         state = {"buf": b"", "done": False}
 
+        def write(line):
+            c = live.get(key)
+            if c is None:
+                return                   # gone already: Krake gave up waiting
+            c.write(line.encode("utf-8") + b"\n")
+            c.flush()
+            c.disconnectFromServer()
+
+        reply = Reply(write)
+
         def run():
             if state["done"]:
                 return
@@ -2912,7 +3047,10 @@ def listen_for_show(win):
             # run a dialog's event loop, in which the closed connection is
             # deleted (deleteLater) while Qt is still emitting its readyRead;
             # back from the dialog, Qt touched the freed socket (SIGSEGV).
-            QTimer.singleShot(0, lambda: win.remote_command(command))
+            if command in KEY_COMMANDS:
+                QTimer.singleShot(0, lambda: win.remote_command(command, reply))
+            else:
+                QTimer.singleShot(0, lambda: win.remote_command(command))
 
         def on_ready():
             state["buf"] += bytes(conn.readAll())
@@ -2920,7 +3058,7 @@ def listen_for_show(win):
                 run()
 
         conn.readyRead.connect(on_ready)
-        conn.disconnected.connect(lambda: (on_ready(), run()))
+        conn.disconnected.connect(lambda: (on_ready(), run(), reply.closed()))
         conn.disconnected.connect(conn.deleteLater)
 
     server.newConnection.connect(on_connection)

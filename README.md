@@ -77,7 +77,8 @@ Windows and macOS). What it changes:
   is part of the recording, so a sleeping USB microphone no longer cuts off the start.
 - **Light.** One process with two speech models, about 1.8 GB of memory.
 - **A Krake app.** Started with `--krake` (as `murmel.service`), it shows no tray icon of its own;
-  Krake's menu sends *show*, *paste-last*, *copy-last*, *history* and *room* through a local socket.
+  Krake's menu sends *show*, *paste-last*, *copy-last*, *history* and *room* through a local socket,
+  and Krake's Keys window sets Murmel's keys ([Keys in Krake's Keys window](#keys-in-krakes-keys-window)).
 - **An assistant key.** Up to three keys (*Settings → General → Assistant (Krake)*, none by
   default) talk to the assistant in Krake's conversation window instead of typing. See
   [The assistant key](#the-assistant-key).
@@ -164,23 +165,44 @@ session `assistant`) and the text to check on the clipboard.
 light-bulb key at the top right (right of the Mic key) sends Ctrl+Q out of the box, which would
 quit the program in front. Remap it to F18 in the [Keychron Launcher](https://launcher.keychron.com)
 (WebHID: Chrome or Brave; *Keymap*, the light-bulb key, *F18*, on the layer you type on). X calls
-F18 `XF86Launch9`, which nothing else binds. Then, on Cinnamon (it takes the key for itself, so
-the program in front never gets it):
+F18 `XF86Launch9`, which nothing else binds. Cinnamon takes the key for itself (the program in
+front never gets it) through a custom shortcut, `krake-conversation`, which Krake owns: Krake's
+install sets it, and Krake's Keys window changes it. No `gsettings` by hand.
 
-```bash
-b=/org/cinnamon/desktop/keybindings/custom-keybindings/krake-conversation/
-gsettings set org.cinnamon.desktop.keybindings.custom-keybinding:$b name 'Krake conversation'
-gsettings set org.cinnamon.desktop.keybindings.custom-keybinding:$b binding "['XF86Launch9']"
-gsettings set org.cinnamon.desktop.keybindings.custom-keybinding:$b command \
-  'gdbus call --session --dest de.datenkrake.Krake --object-path /de/datenkrake/Krake --method de.datenkrake.Krake.ToggleConversation'
-python3 - <<'EOF'   # add it to the list of custom shortcuts, once
-import ast, subprocess
-key = ["org.cinnamon.desktop.keybindings", "custom-list"]
-names = ast.literal_eval(subprocess.check_output(["gsettings", "get", *key], text=True).replace("@as ", ""))
-if "krake-conversation" not in names:
-    subprocess.check_call(["gsettings", "set", *key, str(names + ["krake-conversation"])])
-EOF
-```
+The Mic key's Super+C must not reach Cinnamon either (Super+C would do whatever the desktop binds
+to it). That too is a custom shortcut Krake owns, `krake-mic-key`, set while the Mic key is one of
+Murmel's keys. An older shortcut made by hand, *Murmel mic key (swallow Super+C)*, is removed by
+Krake's install.
+
+## Keys in Krake's Keys window
+
+Under Krake, every global key is in one place: Krake's popup › *Keys…*, Murmel's pane › *Keys…*,
+or *Settings → General → All keys, with Krake's and Cinnamon's: Krake › Keys…* (Krake's
+`ShowKeys()` on D-Bus). It writes Murmel's key fields in `config.json` (`key`, `extra_keys`,
+`assistant_keys`, `learn_keys`, `paste_last_key`, `copy_last_key`), checks Murmel's rules
+(an assistant key never shares a key with a dictation key; learn keys are not dictation keys;
+at most 5 / 3 / 3) and Cinnamon's clashes. Murmel keeps its own key fields in Settings and works
+without Krake.
+
+- **No restart.** After a change Krake sends `reload-keys`: Murmel reads the key fields again and
+  rebuilds its listener (once a running take is over).
+- **Nothing is put back.** When Murmel saves for anything else (a room, a setting), the key fields
+  stay as `config.json` has them; Settings shows them so when it opens, and only a key changed
+  in Settings is written from there.
+- **Pressed, not picked.** `record-key`: Murmel acts on no key, waits for the next key or button
+  it sees (the Mic key, the Copilot key, the mouse's thumb buttons and single modifiers, which X
+  cannot tell apart, included) and answers its name, `cancel` for Esc, `unknown` for a key it
+  cannot use, or `timeout` after 10 s. A modifier counts when let go alone; of two names for a key
+  the narrower one (`ctrl_l` for the left Ctrl, not `ctrl`).
+- **Still while Krake records.** `pause-keys` and `resume-keys` (resumed by itself after 15 s):
+  Super or Alt pressed for one of Krake's shortcuts starts no take and no assistant key.
+- **The names.** `key-names` answers the names this platform has, each with its label, as JSON
+  (`[{"name": "mic_key", "label": "Mic key (Keychron)"}, …]`).
+
+The commands go to Murmel's show socket (a Qt local socket: `/tmp/brepper-dictate-show-<user>`
+on Linux), one per connection as `<command>\n`. These five answer one line on the same
+connection and then Murmel closes it (`ok` for reload, pause and resume); Krake reads it on a
+thread. *show*, *settings*, *history*, *paste-last*, *copy-last* and *room* answer nothing.
 
 ## Run from source
 

@@ -15,6 +15,8 @@ Krake (github.com/Datenkrake, apps/krake) offers on the session bus
     SetSpeaking(b on)           while the key is held: speech started, or silence
                                 began (speaking.py), for Krake's nudges
     Preview(s text)             while the key is held, at a pause: all heard so far
+    ShowKeys()                  Krake's Keys window, every global key in one place
+                                (Settings › General under --krake)
 
 Krake's panel applet (de.datenkrake.KrakeApplet /de/datenkrake/KrakeApplet,
 inside Cinnamon) brings a shown launcher to the front with Raise(s wmClass,
