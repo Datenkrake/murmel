@@ -130,7 +130,8 @@ keyboards with different keys.
   a shortcut: the take is thrown away and Krake hears nothing of it. The Keychron Mic key
   (Super+C) still goes to Krake with `"assistant_keys": ["super", "mic_key"]`.
 - **A tap** of a modifier, let go alone within *A tap is shorter than* (`assistant_tap_ms`,
-  300 ms, at most 500), opens Krake's conversation window, or closes it if it is in front. Until
+  300 ms, at most 500), opens Krake's search bar, as Alt+Space does, or closes it if it is in
+  front. Until
   the tap is over nothing starts: no take, no ducking, no muting, nothing sent; held longer, the
   take starts and still has the first words (Murmel keeps the last half second before every
   take). With SUPER, Murmel keeps the desktop's own Super menu shut on X11 (an unused key, F24,
@@ -150,8 +151,9 @@ In `config.json`: `"assistant_keys": ["mic_key"]` (up to three), `"assistant_sen
 `"assistant_tap_ms": 300` (both apply at the next press after a hand edit). MIC KEY is the microphone key of Keychron
 keyboards (K8 Pro), which the keyboard sends as Super+C.
 
-Krake's side, on D-Bus (`de.datenkrake.Krake` at `/de/datenkrake/Krake`): `ToggleConversation()`
-for a tap, `SetListening(b)` while the key is down, `SetSpeaking(b)` when speech starts or a silence begins (changes only),
+Krake's side, on D-Bus (`de.datenkrake.Krake` at `/de/datenkrake/Krake`): `ToggleLauncher()`
+for a tap (then, if the bar shows, `Raise("krake-launcher", true)` on Krake's panel applet,
+`de.datenkrake.KrakeApplet`, which brings it to the front as for Alt+Space), `SetListening(b)` while the key is down, `SetSpeaking(b)` when speech starts or a silence begins (changes only),
 `Preview(s text)` at a pause, and `InsertText(s text, b send)` for the text. `SetSpeaking` and
 `Preview` are fire and forget (1 s), and nothing is said if Krake lacks them. A Krake without
 `InsertText` gets sent text through the Agent's socket (`$XDG_RUNTIME_DIR/krake-agent.sock`,

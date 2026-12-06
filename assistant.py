@@ -4,8 +4,10 @@ instead of typing into the focused program.
 Krake (github.com/Datenkrake, apps/krake) offers on the session bus
 
   de.datenkrake.Krake  /de/datenkrake/Krake
-    ToggleConversation() -> b   a tap of Super: open the conversation window,
-                                or close it if it is in front
+    ToggleLauncher() -> b       a tap of Super: Krake's search bar (as Alt+Space),
+                                or hide it if it is in front; whether it shows
+    ToggleConversation() -> b   open the conversation window, or close it if it
+                                is in front; whether it is open now
     SetListening(b on)          the assistant key is held: show that it listens
                                 (opens the window if it is closed)
     InsertText(s text, b send)  the dictated text into the assistant's message
@@ -14,7 +16,10 @@ Krake (github.com/Datenkrake, apps/krake) offers on the session bus
                                 began (speaking.py), for Krake's nudges
     Preview(s text)             while the key is held, at a pause: all heard so far
 
-and its Agent takes {"op": "send", "session": "assistant", "text": ...} on
+Krake's panel applet (de.datenkrake.KrakeApplet /de/datenkrake/KrakeApplet,
+inside Cinnamon) brings a shown launcher to the front with Raise(s wmClass,
+b focus), as it does for its own Alt+Space: Muffin may keep a window that
+shows itself on a D-Bus call behind the others. And its Agent takes {"op": "send", "session": "assistant", "text": ...} on
 its socket. Krake calls go one after another on a thread of their own
 (Krake.post), so the hotkey never waits for D-Bus; what came of a call is
 handed to a callback on that thread.
@@ -32,6 +37,9 @@ from core import log
 BUS_NAME = "de.datenkrake.Krake"
 OBJECT_PATH = "/de/datenkrake/Krake"
 INTERFACE = "de.datenkrake.Krake"
+KRAKE = (BUS_NAME, OBJECT_PATH, INTERFACE)
+APPLET = ("de.datenkrake.KrakeApplet", "/de/datenkrake/KrakeApplet", "de.datenkrake.KrakeApplet")
+LAUNCHER_CLASS = "krake-launcher"   # the launcher's WM_CLASS instance (Krake's conversation.py)
 AGENT_SOCKET = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "krake-agent.sock"
 ASSISTANT_SESSION = "assistant"
 CALL_TIMEOUT_S = 3
@@ -58,11 +66,13 @@ def variant(value) -> str:
     return f"'{text}'"
 
 
-def call(method, *args, run=subprocess.run, timeout=CALL_TIMEOUT_S) -> str:
-    """Call a method of Krake's; its answer as gdbus prints it, e.g. "(true,)".
-    Raises NotRunning, Missing or KrakeError."""
-    cmd = ["gdbus", "call", "--session", "--dest", BUS_NAME, "--object-path", OBJECT_PATH,
-           "--method", f"{INTERFACE}.{method}", *(variant(a) for a in args)]
+def call(method, *args, run=subprocess.run, timeout=CALL_TIMEOUT_S, to=KRAKE) -> str:
+    """Call a method of Krake's (or, to=APPLET, of its panel applet); its
+    answer as gdbus prints it, e.g. "(true,)". Raises NotRunning, Missing or
+    KrakeError."""
+    dest, path, interface = to
+    cmd = ["gdbus", "call", "--session", "--dest", dest, "--object-path", path,
+           "--method", f"{interface}.{method}", *(variant(a) for a in args)]
     try:
         done = run(cmd, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError as e:
@@ -133,6 +143,19 @@ class Krake:
         """Open the conversation window, or close it if it is in front;
         whether it is open now."""
         return "true" in self._call("ToggleConversation")
+
+    def toggle_launcher(self) -> bool:
+        """A tap of Super, like Alt+Space: Krake's search bar, or hide it if it
+        is in front; whether it shows now. A shown bar the applet brings to the
+        front with the keyboard, as for Alt+Space; without the applet Krake
+        has done what it can."""
+        shown = "true" in self._call("ToggleLauncher")
+        if shown:
+            try:
+                self._call("Raise", LAUNCHER_CLASS, True, to=APPLET)
+            except KrakeError as e:
+                log.info("assistant key: the panel applet did not bring the launcher forward (%s)", e)
+        return shown
 
     def nudge(self, method, *args):
         """SetSpeaking or Preview: fire and forget. A Krake that is not there,

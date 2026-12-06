@@ -230,7 +230,7 @@ DEFAULT_CONFIG = {
     "assistant_keys":        [],
     "assistant_send":        False,    # send the text at once instead of leaving it to check
     # A modifier as the assistant key (Super) let go alone sooner than this
-    # is a tap: it opens or closes Krake's conversation window, and no take
+    # is a tap: it opens or closes Krake's search bar (Alt+Space), and no take
     # starts before it (the preroll keeps the first words). 0 = no tap.
     "assistant_tap_ms":      300,
     "hotword_bonus":         {},       # learned phrase -> the bonus its samples needed (local_stt)

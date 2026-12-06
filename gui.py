@@ -902,7 +902,7 @@ class SettingsDialog(QDialog):
         f.addRow("", self.assistant_send_box)
         self.assistant_tap_box = self._ms_box(core.ASSISTANT_TAP_MAX_MS, core.assistant_tap(cfg))
         self.assistant_tap_box.setToolTip(tr("SUPER (or CTRL, ALT, SHIFT) as the assistant key, let go alone sooner:\n"
-                                             "Krake's window opens, or closes. Nothing is recorded.\n"
+                                             "Krake's search bar opens, or closes. Nothing is recorded.\n"
                                              "0 = no tap."))
         f.addRow(tr("A tap is shorter than:"), self.assistant_tap_box)
 
@@ -2180,7 +2180,7 @@ class MainWindow(QMainWindow):
         own (MIC KEY), only after the duck delay alone for a modifier (Super),
         which may yet turn out to be half of a shortcut. A modifier with a
         tap (assistant_tap_ms) starts nothing before the tap is over: let go
-        sooner, alone, it opens or closes Krake's window instead."""
+        sooner, alone, it opens or closes Krake's search bar instead."""
         name = self._hotkey_name()
         if self.recording_active:
             core.log.info("assistant key %s ignored: a dictation is running", name)
@@ -2328,9 +2328,9 @@ class MainWindow(QMainWindow):
             return                         # a shortcut, Esc, or Krake is not there
         if a["waiting"]:
             if held < core.assistant_tap(self.cfg) + TAP_SLACK_S:
-                # A tap: no take was started; Krake's window opens, or closes.
-                core.log.info("assistant key %s tapped: Krake's window", a["name"])
-                self.krake_link.post(lambda k: k.toggle(), self._krake_failed(a["press"]))
+                # A tap: no take was started; Krake's search bar opens, or closes.
+                core.log.info("assistant key %s tapped: Krake's launcher", a["name"])
+                self.krake_link.post(lambda k: k.toggle_launcher(), self._krake_failed(a["press"]))
             return
         if not self.recording_active:
             return

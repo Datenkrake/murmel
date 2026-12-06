@@ -161,11 +161,41 @@ def test_a_tap_is_a_setting_within_the_preroll():
     assert "assistant_tap_ms" in core.LIVE_SETTINGS
 
 
-def test_a_tap_toggles_krakes_conversation_window():
+def test_toggle_opens_or_closes_krakes_conversation_window():
     calls = []
     k = assistant.Krake(call=lambda *a: calls.append(a) or "(true,)")
     assert k.toggle() is True and calls == [("ToggleConversation",)]
     assert assistant.Krake(call=lambda *a: "(false,)").toggle() is False
+
+
+def test_a_tap_toggles_krakes_launcher_and_the_applet_brings_it_forward():
+    calls = []
+
+    def call(method, *args, to=assistant.KRAKE):
+        calls.append((to[0], method, *args))
+        return "(true,)" if method == "ToggleLauncher" else "()"
+    assert assistant.Krake(call=call).toggle_launcher() is True
+    assert calls == [("de.datenkrake.Krake", "ToggleLauncher"),
+                     ("de.datenkrake.KrakeApplet", "Raise", "krake-launcher", True)]
+
+
+def test_a_hidden_launcher_is_not_raised_and_a_missing_applet_is_no_failure():
+    calls = []
+    k = assistant.Krake(call=lambda m, *a, to=assistant.KRAKE: calls.append(m) or "(false,)")
+    assert k.toggle_launcher() is False and calls == ["ToggleLauncher"]
+
+    def no_applet(method, *args, to=assistant.KRAKE):
+        if to == assistant.APPLET:
+            raise assistant.NotRunning("no applet")
+        return "(true,)"
+    assert assistant.Krake(call=no_applet).toggle_launcher() is True
+
+
+def test_the_applet_is_called_at_its_own_name():
+    run, seen = _run(0, "()\n")
+    assistant.call("Raise", "krake-launcher", True, to=assistant.APPLET, run=run)
+    assert seen[0][3:7] == ["--dest", "de.datenkrake.KrakeApplet", "--object-path", "/de/datenkrake/KrakeApplet"]
+    assert seen[0][7:] == ["--method", "de.datenkrake.KrakeApplet.Raise", "'krake-launcher'", "true"]
 
 
 # --- the key in the main window ----------------------------------------------------------
@@ -177,7 +207,7 @@ class FakeBus:
         self.calls = []
         self.fail = fail or {}
 
-    def __call__(self, method, *args, timeout=None):
+    def __call__(self, method, *args, timeout=None, to=assistant.KRAKE):
         self.calls.append((method, *args))
         if method in self.fail:
             raise self.fail[method](method)
@@ -425,20 +455,20 @@ def super_tap(super_held):
     return super_held
 
 
-def test_a_tap_of_super_opens_krakes_window_and_starts_nothing(super_tap, app):
+def test_a_tap_of_super_opens_krakes_launcher_and_starts_nothing(super_tap, app):
     held = super_tap
     held.press("super")
     assert not held.recording_active and not held.recorder.recording    # no take yet
     assert held.masked                                                   # nor the desktop's menu
     held.on_release()
-    assert wait_for(lambda: held.bus.calls == [("ToggleConversation",)], app)
+    assert wait_for(lambda: held.bus.calls == [("ToggleLauncher",)], app)
     settle(app, 0.3)                                                     # past the tap and the duck delay
-    assert held.bus.calls == [("ToggleConversation",)]                   # nothing listens, nothing sent
+    assert held.bus.calls == [("ToggleLauncher",)]                   # nothing listens, nothing sent
     assert held.mutes == [] and held.ducks == [] and not held.recorder.recording
     assert held.transcribed == [] and held.typed == [] and held.notes == []
     held.press("super")                                                  # tapped again: it closes
     held.on_release()
-    assert wait_for(lambda: held.bus.calls == [("ToggleConversation",)] * 2, app)
+    assert wait_for(lambda: held.bus.calls == [("ToggleLauncher",)] * 2, app)
 
 
 def test_super_held_past_the_tap_records_and_tells_krake_after_the_duck_delay(super_tap, app):
@@ -449,7 +479,7 @@ def test_super_held_past_the_tap_records_and_tells_krake_after_the_duck_delay(su
     assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=2)
     held.on_release()
     assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
-    assert ("ToggleConversation",) not in held.bus.calls
+    assert ("ToggleLauncher",) not in held.bus.calls
 
 
 def test_let_go_after_the_tap_but_before_krake_heard_is_nothing(super_tap, app):
@@ -497,12 +527,12 @@ def test_the_mic_key_during_the_tap_starts_its_take_at_once(super_tap, app):
     held.on_release()
     held.on_release()
     assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
-    assert ("ToggleConversation",) not in held.bus.calls
+    assert ("ToggleLauncher",) not in held.bus.calls
 
 
 def test_a_tap_without_krake_says_so(super_tap, app):
     held = super_tap
-    held.bus.fail = {"ToggleConversation": assistant.NotRunning}
+    held.bus.fail = {"ToggleLauncher": assistant.NotRunning}
     held.press("super")
     held.on_release()
     assert wait_for(lambda: held.notes, app)
