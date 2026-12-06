@@ -125,11 +125,18 @@ keyboards with different keys.
   shorter than the minimum under *Settings → Advanced*.
 - **Let go**: the text goes into the assistant's message field, for you to check and send with
   Enter. With *Send right away* (`assistant_send`) it is sent at once.
-- **A modifier** (SUPER, CTRL, ALT, SHIFT) as the assistant key records at once too, but Krake
-  opens only once it has been held alone for the duck delay. Another key first (Super+E,
-  Super+arrows) makes it a shortcut: the take is thrown away and Krake hears nothing of it. A
-  tap shorter than the duck delay is the desktop's menu, not a take. The Keychron Mic key
+- **A modifier** (SUPER, CTRL, ALT, SHIFT) as the assistant key opens Krake only once it has
+  been held alone for the duck delay. Another key first (Super+E, Super+L, Super+arrows) makes it
+  a shortcut: the take is thrown away and Krake hears nothing of it. The Keychron Mic key
   (Super+C) still goes to Krake with `"assistant_keys": ["super", "mic_key"]`.
+- **A tap** of a modifier, let go alone within *A tap is shorter than* (`assistant_tap_ms`,
+  300 ms, at most 500), opens Krake's conversation window, or closes it if it is in front. Until
+  the tap is over nothing starts: no take, no ducking, no muting, nothing sent; held longer, the
+  take starts and still has the first words (Murmel keeps the last half second before every
+  take). With SUPER, Murmel keeps the desktop's own Super menu shut on X11 (an unused key, F24,
+  while Super is down). Better still, take Super off the menu: on Cinnamon, the menu applet's
+  *Keyboard shortcut to open and close the menu* left empty. `0`: no tap; the take starts at
+  the press, and a press shorter than the duck delay is nothing (or the desktop's menu).
 - An assistant key always holds, even where hotkeys toggle. A key that dictates or learns stays
   with that and is left out here (also one that shares a key with it: ALT R next to ALT).
 - Without Krake there is a notice and the take is thrown away. Text that Krake cannot take is put
@@ -139,12 +146,12 @@ keyboards with different keys.
   hands it all it has heard so far, decoded in the background (the final text and the recording
   are not changed by it). Ordinary dictation never tells Krake anything.
 
-In `config.json`: `"assistant_keys": ["mic_key"]` (up to three) and `"assistant_send": false`
-(applies at the next press after a hand edit). MIC KEY is the microphone key of Keychron
+In `config.json`: `"assistant_keys": ["mic_key"]` (up to three), `"assistant_send": false` and
+`"assistant_tap_ms": 300` (both apply at the next press after a hand edit). MIC KEY is the microphone key of Keychron
 keyboards (K8 Pro), which the keyboard sends as Super+C.
 
-Krake's side, on D-Bus (`de.datenkrake.Krake` at `/de/datenkrake/Krake`): `SetListening(b)`
-while the key is down, `SetSpeaking(b)` when speech starts or a silence begins (changes only),
+Krake's side, on D-Bus (`de.datenkrake.Krake` at `/de/datenkrake/Krake`): `ToggleConversation()`
+for a tap, `SetListening(b)` while the key is down, `SetSpeaking(b)` when speech starts or a silence begins (changes only),
 `Preview(s text)` at a pause, and `InsertText(s text, b send)` for the text. `SetSpeaking` and
 `Preview` are fire and forget (1 s), and nothing is said if Krake lacks them. A Krake without
 `InsertText` gets sent text through the Agent's socket (`$XDG_RUNTIME_DIR/krake-agent.sock`,

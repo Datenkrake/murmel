@@ -229,6 +229,10 @@ DEFAULT_CONFIG = {
     # keyboards with different keys. None by default: they need Krake.
     "assistant_keys":        [],
     "assistant_send":        False,    # send the text at once instead of leaving it to check
+    # A modifier as the assistant key (Super) let go alone sooner than this
+    # is a tap: it opens or closes Krake's conversation window, and no take
+    # starts before it (the preroll keeps the first words). 0 = no tap.
+    "assistant_tap_ms":      300,
     "hotword_bonus":         {},       # learned phrase -> the bonus its samples needed (local_stt)
     # Days to keep the takes of learned words (WORDS_DIR): 0 none, -1 forever.
     "word_samples_days":     0,
@@ -303,6 +307,17 @@ def assistant_keys(cfg) -> list:
     return out[:MAX_ASSISTANT_KEYS]
 
 
+# At most the preroll (PREROLL_SECONDS): a take that starts once the tap is
+# over still has the words from the press on.
+ASSISTANT_TAP_MAX_MS = 500
+
+
+def assistant_tap(cfg) -> float:
+    """Seconds within which a modifier assistant key let go alone is a tap
+    (assistant_tap_ms); 0: no tap."""
+    return _seconds(cfg, "assistant_tap_ms", ASSISTANT_TAP_MAX_MS)
+
+
 KEY_MODES = ("ptt", "toggle")
 
 
@@ -359,7 +374,8 @@ def load_config():
 DUCK_DELAY_MAX_MS = 1000
 DUCK_FADE_MAX_MS = 3000
 # Settings a hand edit of config.json changes while Murmel runs (reread_settings).
-LIVE_SETTINGS = ("duck_delay_ms", "duck_fade_ms", "duck_fade_up_ms", "assistant_send", "mute_mics")
+LIVE_SETTINGS = ("duck_delay_ms", "duck_fade_ms", "duck_fade_up_ms", "assistant_send", "assistant_tap_ms",
+                 "mute_mics")
 
 
 def _migrate(saved):

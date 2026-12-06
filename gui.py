@@ -49,6 +49,10 @@ MODIFIER_KEYS = ("ctrl", "ctrl_l", "ctrl_r", "alt", "alt_l", "alt_r", "shift", "
 # shortcut and the take is thrown away.
 MODIFIER_ASSISTANT_KEYS = frozenset(n for n in MODIFIER_KEYS if n != "caps_lock")
 
+# A release the tap's timer has not seen yet (the GUI thread was busy) is a
+# tap only this little past assistant_tap_ms; held longer, it is nothing.
+TAP_SLACK_S = 0.1
+
 # Presses that never cancel a recording: Super and Shift. HP's Copilot key is
 # a firmware macro that presses both before the key itself, and neither is a
 # deliberate "other key" on its own. A letter, Ctrl+C or a mouse click still
@@ -896,6 +900,11 @@ class SettingsDialog(QDialog):
         self.assistant_send_box.setToolTip(tr("Off: the text waits in the message field, so you can check it\n"
                                               "and send it with Enter. On: it goes to the assistant at once."))
         f.addRow("", self.assistant_send_box)
+        self.assistant_tap_box = self._ms_box(core.ASSISTANT_TAP_MAX_MS, core.assistant_tap(cfg))
+        self.assistant_tap_box.setToolTip(tr("SUPER (or CTRL, ALT, SHIFT) as the assistant key, let go alone sooner:\n"
+                                             "Krake's window opens, or closes. Nothing is recorded.\n"
+                                             "0 = no tap."))
+        f.addRow(tr("A tap is shorter than:"), self.assistant_tap_box)
 
     def _update_assistant_key_rows(self):
         self._show_filled_rows(self.assistant_key_boxes, self.assistant_key_rows)
@@ -1071,6 +1080,7 @@ class SettingsDialog(QDialog):
                                       if k not in (paste_key, copy_key)],
             "assistant_keys":        [k for k in self._chosen_assistant_keys() if k not in (paste_key, copy_key)],
             "assistant_send":        self.assistant_send_box.isChecked(),
+            "assistant_tap_ms":      int(self.assistant_tap_box.value()),
             "history_days":          int(self.history_box.currentData()),
             "word_samples_days":     int(self.samples_box.currentData()),
             "provider":              pid,
@@ -2046,9 +2056,10 @@ class MainWindow(QMainWindow):
             return                       # let go or a shortcut: no ducking
         self._duck()
 
-    def _begin(self, toggle):
+    def _begin(self, toggle, delay=None):
         """The press starts a take (or opens the learn window). Recording
-        starts at once; a held hotkey ducks only after duck_delay_ms alone."""
+        starts at once; a held hotkey ducks only after duck_delay_ms alone
+        (delay: what is left of it, for a take that starts after the press)."""
         # Known before the recording starts: the pill shows it in its own colour.
         name = self._hotkey_name()
         self._learn_take = name in core.learn_keys(self.cfg)
@@ -2060,7 +2071,8 @@ class MainWindow(QMainWindow):
                 self._learn_take = False
                 self.on_learn(self.last_text, getattr(self, "_last_audio", None))
                 return
-        delay = 0.0 if toggle else self._duck_delay()
+        if delay is None:
+            delay = 0.0 if toggle else self._duck_delay()
         if self.start_recording(duck_now=delay <= 0):
             self.recording_active = True
             self._session_toggle = toggle
@@ -2095,6 +2107,7 @@ class MainWindow(QMainWindow):
             return
         self.combo = True
         self._duck_pending = None        # a shortcut never ducks
+        self._assistant_shortcut()
         # Only abort if this hold started the recording (PTT). In toggle mode
         # a combo while pressing the hotkey shouldn't kill an ongoing session
         # that was started by a previous tap.
@@ -2109,6 +2122,10 @@ class MainWindow(QMainWindow):
         """Shift or Super: within the duck delay the hold is a shortcut
         (Alt+Shift) and its take is thrown away; after it the take goes on
         (the Copilot macro, a capital letter's Shift)."""
+        if self._assistant_waits():
+            self.combo = True
+            self._assistant_shortcut()
+            return
         if not (self.key_held and self._duck_pending is not None):
             return
         self.combo = True
@@ -2161,7 +2178,9 @@ class MainWindow(QMainWindow):
         (the duck delay, the shortcut rules, the minimum hold), and Krake
         opens its window and shows that it listens: at once for a key of its
         own (MIC KEY), only after the duck delay alone for a modifier (Super),
-        which may yet turn out to be half of a shortcut."""
+        which may yet turn out to be half of a shortcut. A modifier with a
+        tap (assistant_tap_ms) starts nothing before the tap is over: let go
+        sooner, alone, it opens or closes Krake's window instead."""
         name = self._hotkey_name()
         if self.recording_active:
             core.log.info("assistant key %s ignored: a dictation is running", name)
@@ -2170,16 +2189,54 @@ class MainWindow(QMainWindow):
         self.combo = False
         self.press_time = press = time.monotonic()
         self._press_toggle = False
-        self._assistant = {"press": press, "name": name, "listening": False, "over": False}
+        self._assistant = {"press": press, "name": name, "listening": False, "over": False, "waiting": False}
         core.log.info("assistant key %s down", name)
-        self._begin(False)                 # reads a hand edit of config.json too
-        if not self.recording_active:      # no microphone or no model: said already
+        core.reread_settings(self.cfg, core.LIVE_SETTINGS)
+        tap = core.assistant_tap(self.cfg) if name in MODIFIER_ASSISTANT_KEYS else 0.0
+        if tap > 0:
+            self._assistant["waiting"] = True
+            if name == "super":
+                self._assistant["masked"] = True
+                self._mask_super_menu(press)   # Super alone is Krake's now, never the desktop's menu
+            QTimer.singleShot(round(tap * 1000), lambda: self._assistant_held(press))
+            return
+        self._assistant_start()
+
+    def _assistant_waits(self) -> bool:
+        """The assistant key is down, but no take yet: it may be a tap."""
+        a = self._assistant
+        return a is not None and a["waiting"] and not a["over"]
+
+    def _assistant_shortcut(self):
+        """Another key while the assistant key waits for its tap: a shortcut
+        (Super+L); no take, no tap."""
+        if self._assistant_waits():
+            self._assistant["waiting"] = False
             self._assistant["over"] = True
+            core.log.info("assistant key %s: a shortcut", self._assistant["name"])
+
+    def _assistant_held(self, press):
+        """Held alone past the tap: not a tap, so the take starts now."""
+        a = self._assistant
+        if a is None or a["press"] != press or not self._assistant_waits():
+            return                        # let go (a tap), a shortcut, or the Mic key came first
+        self._assistant_start()
+
+    def _assistant_start(self):
+        """The assistant key's take starts. The duck delay and the wait for
+        Krake count from the press (the preroll has the audio from then on)."""
+        a = self._assistant
+        a["waiting"] = False
+        press = a["press"]
+        delay = self._duck_delay()
+        left = max(delay - (time.monotonic() - press), 0.0)
+        self._begin(False, delay=left)
+        if not self.recording_active:      # no microphone or no model: said already
+            a["over"] = True
             return
         self._start_feed()
-        if name in MODIFIER_ASSISTANT_KEYS:
-            delay = self._duck_delay()
-            QTimer.singleShot(round(delay * 1000), lambda: self._assistant_alone(press))
+        if a["name"] in MODIFIER_ASSISTANT_KEYS:
+            QTimer.singleShot(round(left * 1000), lambda: self._assistant_alone(press))
             return
         self._assistant_listen()
 
@@ -2222,7 +2279,7 @@ class MainWindow(QMainWindow):
         if self.combo or not self.recording_active:
             return
         self._assistant_listen()
-        if a["name"] == "super":
+        if a["name"] == "super" and not a.get("masked"):
             self._mask_super_menu(press)  # letting go must not open the desktop's menu
 
     def _assistant_joined(self):
@@ -2238,7 +2295,9 @@ class MainWindow(QMainWindow):
             return
         core.log.info("assistant key %s with %s", name, a["name"])
         a["name"] = name
-        if self.recording_active:
+        if a["waiting"]:
+            self._assistant_start()       # no tap: the take starts, and Krake hears of it at once
+        elif self.recording_active:
             self._assistant_listen()
 
     def _assistant_quiet(self):
@@ -2267,10 +2326,17 @@ class MainWindow(QMainWindow):
             self.krake_link.post(lambda k: k.listening(False))
         if a["over"]:
             return                         # a shortcut, Esc, or Krake is not there
+        if a["waiting"]:
+            if held < core.assistant_tap(self.cfg) + TAP_SLACK_S:
+                # A tap: no take was started; Krake's window opens, or closes.
+                core.log.info("assistant key %s tapped: Krake's window", a["name"])
+                self.krake_link.post(lambda k: k.toggle(), self._krake_failed(a["press"]))
+            return
         if not self.recording_active:
             return
         if not a["listening"] and a["name"] in MODIFIER_ASSISTANT_KEYS:
-            # A tap of Super (its menu), shorter than the duck delay: never for Krake.
+            # Let go before Krake heard of it (shorter than the duck delay;
+            # without a tap, Super's menu): never for Krake.
             self._discard_take()
             self.recording_active = False
             self.set_status("ready", tr("Ready"))

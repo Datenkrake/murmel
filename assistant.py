@@ -4,6 +4,8 @@ instead of typing into the focused program.
 Krake (github.com/Datenkrake, apps/krake) offers on the session bus
 
   de.datenkrake.Krake  /de/datenkrake/Krake
+    ToggleConversation() -> b   a tap of Super: open the conversation window,
+                                or close it if it is in front
     SetListening(b on)          the assistant key is held: show that it listens
                                 (opens the window if it is closed)
     InsertText(s text, b send)  the dictated text into the assistant's message
@@ -126,6 +128,11 @@ class Krake:
     # --- the calls (on the Krake thread) ---------------------------------------
     def listening(self, on):
         self._call("SetListening", bool(on))
+
+    def toggle(self) -> bool:
+        """Open the conversation window, or close it if it is in front;
+        whether it is open now."""
+        return "true" in self._call("ToggleConversation")
 
     def nudge(self, method, *args):
         """SetSpeaking or Preview: fire and forget. A Krake that is not there,

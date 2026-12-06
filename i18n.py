@@ -513,6 +513,13 @@ DE = {
         "und eine andere Taste für Tastaturen ohne sie. Eine Taste, die schon\n"
         "diktiert oder lernt, bleibt dabei.",
     "Send right away": "Gleich senden",
+    "A tap is shorter than:": "Ein Tippen ist kürzer als:",
+    "SUPER (or CTRL, ALT, SHIFT) as the assistant key, let go alone sooner:\n"
+    "Krake's window opens, or closes. Nothing is recorded.\n"
+    "0 = no tap.":
+        "SUPER (oder STRG, ALT, SHIFT) als Assistent-Taste, allein früher losgelassen:\n"
+        "Krakes Fenster geht auf oder zu. Nichts wird aufgenommen.\n"
+        "0 = kein Tippen.",
     "Off: the text waits in the message field, so you can check it\n"
     "and send it with Enter. On: it goes to the assistant at once.":
         "Aus: Der Text wartet im Nachrichtenfeld, damit du ihn prüfen\n"

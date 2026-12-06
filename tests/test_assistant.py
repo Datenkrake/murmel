@@ -147,6 +147,25 @@ def test_settings_offer_three_assistant_keys_and_send_right_away(app):
     v = dlg.values()
     assert v["assistant_keys"] == ["mic_key", "copilot"]
     assert v["assistant_send"] is True
+    assert v["assistant_tap_ms"] == core.DEFAULT_CONFIG["assistant_tap_ms"]
+    dlg.assistant_tap_box.setValue(200)
+    assert dlg.values()["assistant_tap_ms"] == 200
+
+
+def test_a_tap_is_a_setting_within_the_preroll():
+    assert core.assistant_tap({}) == 0.3
+    assert core.assistant_tap({"assistant_tap_ms": 0}) == 0
+    assert core.assistant_tap({"assistant_tap_ms": "nonsense"}) == 0.3
+    assert core.assistant_tap({"assistant_tap_ms": 5000}) == core.ASSISTANT_TAP_MAX_MS / 1000
+    assert core.ASSISTANT_TAP_MAX_MS <= core.PREROLL_SECONDS * 1000   # no word lost to the wait
+    assert "assistant_tap_ms" in core.LIVE_SETTINGS
+
+
+def test_a_tap_toggles_krakes_conversation_window():
+    calls = []
+    k = assistant.Krake(call=lambda *a: calls.append(a) or "(true,)")
+    assert k.toggle() is True and calls == [("ToggleConversation",)]
+    assert assistant.Krake(call=lambda *a: "(false,)").toggle() is False
 
 
 # --- the key in the main window ----------------------------------------------------------
@@ -313,7 +332,8 @@ def super_held(held):
     """Super and MIC KEY are both assistant keys; `press(name)` presses one."""
     # The dictation key on a mouse button: with the tests' dummy pynput every
     # keyboard key is the same Key, and the dictation key would take Super.
-    held.cfg.update(key="mouse_side", assistant_keys=["super", "mic_key"], duck_delay_ms=150, threshold=0.0)
+    held.cfg.update(key="mouse_side", assistant_keys=["super", "mic_key"], duck_delay_ms=150, threshold=0.0,
+                    assistant_tap_ms=0)
     assert core.assistant_keys(held.cfg) == ["super", "mic_key"]
     names = ["super"]
     held._hotkey_name = lambda: names[-1]
@@ -386,13 +406,116 @@ def test_the_mic_key_alone_still_tells_krake_at_once(super_held, app):
     assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
 
 
-def test_a_tap_of_super_is_its_menu_not_a_take_for_krake(super_held, app):
+def test_without_a_tap_a_tap_of_super_is_its_menu_not_a_take_for_krake(super_held, app):
     held = super_held
     held.press("super")
     held.on_release()                                               # before the duck delay
     assert not held.recording_active and not held.recorder.recording
     settle(app, 0.3)
     assert held.bus.calls == [] and held.transcribed == [] and held.typed == []
+
+
+# --- a tap of Super opens Krake's window (assistant_tap_ms) -------------------------------
+
+@pytest.fixture
+def super_tap(super_held):
+    super_held.cfg["assistant_tap_ms"] = 100            # the duck delay 150 ms
+    masked = super_held.masked = []
+    super_held._mask_super_menu = lambda press: masked.append(press)
+    return super_held
+
+
+def test_a_tap_of_super_opens_krakes_window_and_starts_nothing(super_tap, app):
+    held = super_tap
+    held.press("super")
+    assert not held.recording_active and not held.recorder.recording    # no take yet
+    assert held.masked                                                   # nor the desktop's menu
+    held.on_release()
+    assert wait_for(lambda: held.bus.calls == [("ToggleConversation",)], app)
+    settle(app, 0.3)                                                     # past the tap and the duck delay
+    assert held.bus.calls == [("ToggleConversation",)]                   # nothing listens, nothing sent
+    assert held.mutes == [] and held.ducks == [] and not held.recorder.recording
+    assert held.transcribed == [] and held.typed == [] and held.notes == []
+    held.press("super")                                                  # tapped again: it closes
+    held.on_release()
+    assert wait_for(lambda: held.bus.calls == [("ToggleConversation",)] * 2, app)
+
+
+def test_super_held_past_the_tap_records_and_tells_krake_after_the_duck_delay(super_tap, app):
+    held = super_tap
+    held.press("super")
+    assert wait_for(lambda: held.recording_active, app, timeout=1)       # after the tap
+    assert held.mutes == ["mute"] and held.bus.calls == []
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=2)
+    held.on_release()
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
+    assert ("ToggleConversation",) not in held.bus.calls
+
+
+def test_let_go_after_the_tap_but_before_krake_heard_is_nothing(super_tap, app):
+    held = super_tap
+    held.cfg["duck_delay_ms"] = 400
+    held.press("super")
+    assert wait_for(lambda: held.recording_active, app, timeout=1)
+    held.on_release()
+    assert not held.recording_active and not held.recorder.recording
+    settle(app, 0.5)
+    assert held.bus.calls == [] and held.transcribed == [] and held.mutes == ["mute", "unmute"]
+
+
+def test_super_l_is_a_shortcut_not_a_tap(super_tap, app):
+    held = super_tap
+    held.press("super")
+    held._last_other = "l"
+    held.bridge.other_press.emit()                                       # Super+L
+    app.processEvents()
+    held.on_release()
+    settle(app, 0.3)
+    assert held.bus.calls == [] and held.mutes == [] and not held.recorder.recording
+
+
+def test_super_shift_is_a_shortcut_not_a_tap(super_tap, app):
+    held = super_tap
+    held.press("super")
+    held.bridge.tolerated_press.emit()                                   # Super+Shift+S
+    app.processEvents()
+    settle(app, 0.3)                                                     # the take never starts
+    assert not held.recorder.recording
+    held.on_release()
+    settle(app, 0.2)
+    assert held.bus.calls == [] and held.mutes == []
+
+
+def test_the_mic_key_during_the_tap_starts_its_take_at_once(super_tap, app):
+    held = super_tap
+    held.press("super")
+    held.press("mic_key")                                                # Super+C, the Mic key's macro
+    assert held.recording_active
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=0.1)
+    settle(app, 0.3)
+    assert held.bus.calls == [("SetListening", True)]
+    held.on_release()
+    held.on_release()
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
+    assert ("ToggleConversation",) not in held.bus.calls
+
+
+def test_a_tap_without_krake_says_so(super_tap, app):
+    held = super_tap
+    held.bus.fail = {"ToggleConversation": assistant.NotRunning}
+    held.press("super")
+    held.on_release()
+    assert wait_for(lambda: held.notes, app)
+    assert "Krake is not running" in held.notes[0]
+
+
+def test_the_mic_key_has_no_tap(held, app):
+    held.cfg["assistant_tap_ms"] = 300                                   # only for a modifier
+    held.on_press()
+    assert held.recording_active
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=0.1)
+    held.on_release()
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
 
 
 # --- telling Krake when the take speaks (speaking.py) ---------------------------------------
