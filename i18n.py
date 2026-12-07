@@ -50,7 +50,6 @@ DE = {
     # --- Settings: transcription tab ---------------------------------------
     "Murmel — Settings": "Murmel — Einstellungen",
     "Language:": "Sprache:",
-    "Provider:": "Anbieter:",
     "show": "zeigen",
     "Push-to-talk (hold key)": "Push-to-talk (Taste halten)",
     "Toggle (tap to start, tap to stop)": "Umschalten (tippen für Start, tippen für Stopp)",
@@ -101,9 +100,7 @@ DE = {
     "Ducking fade:": "Überblenden beim Leiserstellen:",
     "down": "leiser",
     "up": "lauter",
-    "Test API key": "API-Key testen",
     "Written text": "Schrifttext",
-    "{label} API key:": "{label} API-Key:",
     "Runs entirely offline on your CPU. Models: parakeet-primeline (German) or NVIDIA "
     "Parakeet TDT 0.6B v3 (25 languages, it finds the language itself), each ~650 MB, "
     "CC-BY-4.0. Attribution: primeline · NVIDIA · "
@@ -112,10 +109,6 @@ DE = {
         "Parakeet TDT 0.6B v3 (25 Sprachen, erkennt die Sprache selbst), je ~650 MB, "
         "CC-BY-4.0. Nennung: primeline · NVIDIA · "
         "<a href='https://github.com/k2-fsa/sherpa-onnx'>k2-fsa/sherpa-onnx</a>.",
-    "OpenAI key: <a href='https://platform.openai.com/api-keys'>platform.openai.com/api-keys</a>.":
-        "OpenAI-Key: <a href='https://platform.openai.com/api-keys'>platform.openai.com/api-keys</a>.",
-    "Get a free Groq API key at <a href='https://console.groq.com'>console.groq.com</a>.":
-        "Einen kostenlosen Groq-API-Key gibt es auf <a href='https://console.groq.com'>console.groq.com</a>.",
     "sherpa-onnx not installed — run: pip install sherpa-onnx huggingface_hub":
         "sherpa-onnx ist nicht installiert — ausführen: pip install sherpa-onnx huggingface_hub",
     "Download model (~640 MB)": "Modell herunterladen (~640 MB)",
@@ -127,14 +120,12 @@ DE = {
     "Installed.": "Installiert.",
     "Download failed: {err}": "Download fehlgeschlagen: {err}",
     "Retry download": "Download wiederholen",
-    "Enter an API key first.": "Bitte zuerst einen API-Key eingeben.",
-    "Testing...": "Teste...",
     "normal": "normal",
     # The first start (welcome.py)
     "Welcome to Murmel": "Willkommen bei Murmel",
     "Everything on this PC (offline, free)": "Alles auf diesem PC (offline, kostenlos)",
     "Downloads the speech recognition once (~640 MB). Nothing leaves this PC.": "Lädt einmal die Spracherkennung herunter (~640 MB). Nichts verlässt diesen PC.",
-    "Set it up myself (cloud service)": "Selbst einrichten (Cloud-Dienst)",
+    "Set it up myself": "Selbst einrichten",
     "All settings, step by step.": "Alle Einstellungen, Schritt für Schritt.",
     "This key starts a dictation, in any program.": "Diese Taste startet ein Diktat, in jedem Programm.",
     "Hold the key while speaking, let go: the text appears": "Taste beim Sprechen halten, loslassen: der Text erscheint",
@@ -149,16 +140,9 @@ DE = {
     "The speech recognition is still loading; you can try it once it is there.": "Die Spracherkennung lädt noch; ausprobieren geht, sobald sie da ist.",
     "Ready.": "Bereit.",
     "Loading the speech recognition: {status}": "Spracherkennung wird geladen: {status}",
-    "API key works.": "API-Key funktioniert.",
-    "API key rejected.": "API-Key abgelehnt.",
     # provider / model labels from core.PROVIDERS
     "Local (Parakeet, CPU offline)": "Lokal (Parakeet, CPU offline)",
     "Parakeet v3 (25 languages: English, Polish, French … int8)": "Parakeet v3 (25 Sprachen: Englisch, Polnisch, Französisch … int8)",
-    "whisper-large-v3-turbo (fastest)": "whisper-large-v3-turbo (am schnellsten)",
-    "whisper-large-v3 (most accurate)": "whisper-large-v3 (am genauesten)",
-    "gpt-4o-mini-transcribe (fast · cheap)": "gpt-4o-mini-transcribe (schnell · günstig)",
-    "gpt-4o-transcribe (best quality)": "gpt-4o-transcribe (beste Qualität)",
-    "whisper-1 (classic)": "whisper-1 (klassisch)",
     "parakeet-primeline (German, int8)": "parakeet-primeline (Deutsch, int8)",
 
 
@@ -168,7 +152,6 @@ DE = {
     "Last transcription:": "Letzte Erkennung:",
     "Show window": "Fenster anzeigen",
     "Quit": "Beenden",
-    "Optional: {label}": "Optional: {label}",
     "Push-to-talk": "Push-to-talk",
     "Toggle": "Umschalten",
     "Min hold: {thr}s": "Mindestens halten: {thr}s",
@@ -336,7 +319,7 @@ DE = {
     "Additional terms": "Zusatzbedingungen",
     "Third-party licenses": "Lizenzen anderer",
     "Recording...": "Aufnahme...",
-    "No API key — open Settings": "Kein API-Key — Einstellungen öffnen",
+    "No speech model — open Settings": "Kein Sprachmodell — Einstellungen öffnen",
     "Microphone: {err}": "Mikrofon: {err}",
     "Transcribing...": "Erkenne...",
     "No audio captured — check the microphone": "Kein Audio aufgenommen — Mikrofon prüfen",
@@ -386,14 +369,12 @@ DE = {
         "Tippen fehlgeschlagen: weder xdotool noch ydotool ist installiert",
 
     # --- Vocabulary ----------------------------------------------------------
-    "A term is sent to Groq and OpenAI as the Whisper prompt (the local model\n"
-    "has none) and given to the written-text model as its word list.\n"
-    "\"Wrong -> Right\" is replaced in every transcript, whole words, any case,\n"
-    "also offline. \"#\" starts a comment.":
-        "Ein Begriff geht an Groq und OpenAI als Whisper-Prompt (das lokale Modell\n"
-        "hat keinen) und an das Schrifttext-Modell als Wortliste.\n"
-        "\"Falsch -> Richtig\" wird in jeder Erkennung ersetzt, ganze Wörter, Groß-/\n"
-        "Kleinschreibung egal, auch offline. \"#\" beginnt einen Kommentar.",
+    "A term is given to the written-text model as its word list.\n"
+    "\"Wrong -> Right\" is replaced in every transcript, whole words, any case.\n"
+    "\"#\" starts a comment.":
+        "Ein Begriff geht an das Schrifttext-Modell als Wortliste.\n"
+        "\"Falsch -> Richtig\" wird in jeder Erkennung ersetzt, ganze Wörter,\n"
+        "Groß-/Kleinschreibung egal. \"#\" beginnt einen Kommentar.",
 
     # --- Failed recordings, download progress --------------------------------
     " — recording kept in {dir}": " — Aufnahme behalten in {dir}",
@@ -492,7 +473,6 @@ DE = {
     "\"Wrong -> Right\" replaces a word in every transcript.":
         "Einer pro Zeile (optional). Korrigiert Wörter, die die Erkennung nach Gehör schreibt. "
         "\"Falsch -> Richtig\" ersetzt ein Wort in jeder Erkennung.",
-    "Nothing to set for this provider.": "Für diesen Anbieter gibt es hier nichts einzustellen.",
     "Settings most people never need to change.": "Einstellungen, die die meisten nie ändern müssen.",
 
 

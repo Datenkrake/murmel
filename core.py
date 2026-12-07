@@ -15,7 +15,6 @@ import wave
 from pathlib import Path
 
 import numpy as np
-import requests
 
 IS_LINUX = sys.platform.startswith("linux")
 
@@ -40,55 +39,20 @@ from i18n import tr
 SAMPLE_RATE = 16000
 CHANNELS = 1
 
+# Speech recognition runs on this computer only: the offline Parakeet model,
+# no key, no network, nothing leaves the machine. The cloud providers (Groq,
+# OpenAI Whisper) were removed; git history has them.
 PROVIDERS = {
-    "groq": {
-        "label":         "Groq",
-        "url":           "https://api.groq.com/openai/v1/audio/transcriptions",
-        "models_url":    "https://api.groq.com/openai/v1/models",
-        "key_field":     "api_key",
-        "key_prefix":    "gsk_",
-        "default_model": "whisper-large-v3-turbo",
-        "models": [
-            ("whisper-large-v3-turbo (fastest)",   "whisper-large-v3-turbo"),
-            ("whisper-large-v3 (most accurate)",    "whisper-large-v3"),
-        ],
-        "is_local":      False,
-    },
-    "openai": {
-        "label":         "OpenAI",
-        "url":           "https://api.openai.com/v1/audio/transcriptions",
-        "models_url":    "https://api.openai.com/v1/models",
-        "key_field":     "openai_api_key",
-        "key_prefix":    "sk-",
-        "default_model": "gpt-4o-mini-transcribe",
-        "models": [
-            ("gpt-4o-mini-transcribe (fast · cheap)", "gpt-4o-mini-transcribe"),
-            ("gpt-4o-transcribe (best quality)",      "gpt-4o-transcribe"),
-            ("whisper-1 (classic)",                   "whisper-1"),
-        ],
-        "is_local":      False,
-    },
     "parakeet_local": {
         "label":         "Local (Parakeet, CPU offline)",
-        "url":           None,
-        "models_url":    None,
-        "key_field":     None,
-        "key_prefix":    None,
         "default_model": "parakeet-primeline-int8",
         "models": [("parakeet-primeline (German, int8)", "parakeet-primeline-int8"),
                    ("Parakeet v3 (25 languages: English, Polish, French … int8)", "parakeet-tdt-0.6b-v3-int8")],
-        "is_local":      True,
     },
 }
 
-# A fresh install starts on the offline model: no key, no network, nothing
-# leaves the machine. DEFAULT_PROVIDER stays Groq for the fallbacks and for
-# configs from before providers existed, which were Groq-only (load_config).
-FRESH_PROVIDER   = "parakeet_local"
-DEFAULT_PROVIDER = "groq"
+DEFAULT_PROVIDER = "parakeet_local"
 DEFAULT_MODEL    = PROVIDERS[DEFAULT_PROVIDER]["default_model"]
-GROQ_URL         = PROVIDERS["groq"]["url"]
-GROQ_MODELS_URL  = PROVIDERS["groq"]["models_url"]
 
 CONFIG_DIR = Path.home() / ".config" / "dictate"
 STATE_DIR = Path.home() / ".local" / "state" / "dictate"
@@ -168,15 +132,13 @@ KEY_MAP = {name: keys for name, keys in KEY_MAP.items() if keys}
 EVDEV_ONLY_KEYS = {"mouse_task", "copilot", "mic_key"}
 
 DEFAULT_CONFIG = {
-    "provider":              FRESH_PROVIDER,
-    "api_key":               "",   # Groq key (kept name for backward compat)
-    "openai_api_key":        "",   # OpenAI key
+    "provider":              DEFAULT_PROVIDER,
     "mode":                  "ptt",    # hold (ptt) or toggle, for every hotkey without its own in key_modes
     "key_modes":             {},       # hotkey name -> "ptt" | "toggle"; Caps Lock toggles unless set here
     "key":                   "ctrl",   # hold Ctrl (either one); shortcuts with it cancel
     "extra_keys":            [],       # more hotkeys that do the same (up to MAX_HOTKEYS in all), e.g.
                                        # the Keychron mic key next to a key every keyboard has
-    "model":                 PROVIDERS[FRESH_PROVIDER]["default_model"],
+    "model":                 DEFAULT_MODEL,
     "threshold":             2.0,   # seconds; a shorter hold is discarded
     # A held (push-to-talk) hotkey records at once but ducks the other sound
     # only once it has been down this long alone: a shortcut with it (Alt+Tab)
@@ -207,9 +169,8 @@ DEFAULT_CONFIG = {
     "room":                  "",
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
     "ui_language":           "auto",   # auto (system) | en | de
-    # Names and terms, one per line. Cloud providers get them as the Whisper
-    # prompt; "Wrong -> Right" lines are replaced in every transcript, also
-    # offline (see parse_vocabulary).
+    # Names and terms, one per line; "Wrong -> Right" lines are replaced in
+    # every transcript (see parse_vocabulary).
     "vocabulary":            "",
     "tray_hint_shown":       False,    # the "keeps running in the background" notice came once
     # Local history of the dictations (history.py): days to keep them,
@@ -239,30 +200,14 @@ DEFAULT_CONFIG = {
 }
 
 
-def provider_url(cfg, p):
-    """Endpoint URL for an HTTP provider; the Dictate server's comes from the config."""
-    if p.get("url_field"):
-        base = (cfg.get(p["url_field"]) or "").strip().rstrip("/")
-        if base:
-            return base + "/v1/audio/transcriptions"
-    return p["url"]
-
-
 def provider_key(cfg):
-    """Return a truthy value iff the selected provider is ready to use.
-
-    HTTP providers need an API key. The local provider is 'ready' when the
-    ONNX model files have been downloaded — no key, no network.
-    """
-    provider = cfg.get("provider", DEFAULT_PROVIDER)
-    p = PROVIDERS.get(provider, PROVIDERS[DEFAULT_PROVIDER])
-    if p.get("is_local"):
-        try:
-            import local_stt
-            return "installed" if local_stt.model_installed(cfg.get("model") or p["default_model"]) else ""
-        except ImportError:
-            return ""
-    return cfg.get(p["key_field"], "")
+    """Return a truthy value iff speech recognition is ready to use: the
+    chosen offline model has been downloaded."""
+    try:
+        import local_stt
+        return "installed" if local_stt.model_installed(cfg.get("model") or DEFAULT_MODEL) else ""
+    except ImportError:
+        return ""
 
 
 MAX_HOTKEYS = 5   # the main hotkey and up to four more
@@ -339,16 +284,12 @@ def load_config():
     if CONFIG_PATH.exists():
         try:
             saved = json.loads(CONFIG_PATH.read_text())
-            if "provider" not in saved:
-                # A config from before providers existed was Groq-only. Keep it
-                # there instead of switching to a model that was never downloaded.
+            # A provider that no longer exists (Groq, OpenAI, the Dictate
+            # server) or none at all (a config from before providers existed)
+            # falls back to the offline model. Stored keys stay in the file.
+            if saved.get("provider") not in PROVIDERS:
                 saved["provider"] = DEFAULT_PROVIDER
-                saved.setdefault("model", DEFAULT_MODEL)
-            # A provider that no longer exists (the Dictate server was removed)
-            # falls back to the offline model.
-            if saved["provider"] not in PROVIDERS:
-                saved["provider"] = FRESH_PROVIDER
-                saved["model"] = PROVIDERS[FRESH_PROVIDER]["default_model"]
+                saved["model"] = DEFAULT_MODEL
             # One second hotkey ("key2") became a list of them.
             if "key2" in saved:
                 k2 = saved.pop("key2")
@@ -947,14 +888,10 @@ def prune_word_samples(cfg, now=None):
 # Vocabulary: names and terms the recognizer spells by sound.
 #
 # One entry per line in cfg["vocabulary"], "#" starts a comment:
-#   Parakeet                 a term: sent to Groq / OpenAI as the Whisper prompt,
-#                            and given to the polish model as its word list
+#   Parakeet                 a term: given to the polish model as its word list
 #   Parakit -> Parakeet      a replacement: applied to every transcript, whole
 #                            words, case does not matter, also offline. The
 #                            right side counts as a term as well.
-
-PROMPT_MAX_CHARS = 800   # Whisper reads about 224 tokens of prompt
-
 
 def parse_vocabulary(text):
     """(terms, replacements) from the vocabulary text; replacements are (wrong, right)."""
@@ -1018,17 +955,6 @@ def forget_word(text, word, spelling=None):
     return "\n".join(keep)
 
 
-def whisper_prompt(terms):
-    """Comma-joined unique terms, cut to PROMPT_MAX_CHARS at a term boundary."""
-    out, size = [], 0
-    for t in dict.fromkeys(terms):
-        size += len(t) + 2
-        if size > PROMPT_MAX_CHARS:
-            break
-        out.append(t)
-    return ", ".join(out)
-
-
 def apply_replacements(text, repl):
     """Replace whole words, case-insensitive. Longer patterns go first, so
     "Post Gres" wins over "Gres"."""
@@ -1049,8 +975,7 @@ def use_local_model(cfg):
     """The local model and the learned words in use from now on; the number
     of CPU threads to load it with."""
     import local_stt
-    provider = PROVIDERS.get(cfg.get("provider", DEFAULT_PROVIDER), {})
-    local_stt.select(cfg.get("model") or provider.get("default_model", ""))
+    local_stt.select(cfg.get("model") or DEFAULT_MODEL)
     local_stt.set_hotwords(hotwords(cfg))
     return int(cfg.get("local_stt_num_threads", local_stt.DEFAULT_THREADS))
 
@@ -1128,10 +1053,7 @@ def learn_vocabulary(vocabulary, right, heard=()):
 
 
 def live_take(recorder, cfg):
-    """Start decoding the recorder's running take while it is spoken (local
-    models only), or None."""
-    if not PROVIDERS.get(cfg.get("provider", DEFAULT_PROVIDER), {}).get("is_local"):
-        return None
+    """Start decoding the recorder's running take while it is spoken, or None."""
     take = recorder.current()
     if take is None:
         return None
@@ -1144,30 +1066,14 @@ def transcribe(audio, cfg, live=None, rules=True):
     """The words in audio. live: the LiveTake that decoded it while it was
     spoken; only the rest is decoded then. rules=False: as heard, without the
     "Wrong -> Right" lines (learning a word)."""
-    provider = cfg.get("provider", DEFAULT_PROVIDER)
-    p = PROVIDERS.get(provider, PROVIDERS[DEFAULT_PROVIDER])
-    terms, repl = parse_vocabulary(cfg.get("vocabulary"))
-    if p.get("is_local"):
-        import local_stt
-        threads = use_local_model(cfg)
-        rec = local_stt.get_recognizer(num_threads=threads)
-        text = live.finish(audio, rec) if live is not None else None
-        if text is None:
-            text = rec.transcribe(audio)
-        return apply_replacements(text, repl) if rules else text
-    # HTTP providers
-    key = cfg.get(p["key_field"], "")
-    model = cfg.get("model") or p["default_model"]
-    wav = to_wav_bytes(audio)
-    files = {"file": ("audio.wav", wav, "audio/wav")}
-    data = {"model": model, "response_format": "text"}
-    prompt = whisper_prompt(terms)
-    if prompt:
-        data["prompt"] = prompt
-    headers = {"Authorization": f"Bearer {key}"}
-    r = requests.post(provider_url(cfg, p), files=files, data=data, headers=headers, timeout=30)
-    r.raise_for_status()
-    return apply_replacements(r.text.strip(), repl) if rules else r.text.strip()
+    _, repl = parse_vocabulary(cfg.get("vocabulary"))
+    import local_stt
+    threads = use_local_model(cfg)
+    rec = local_stt.get_recognizer(num_threads=threads)
+    text = live.finish(audio, rec) if live is not None else None
+    if text is None:
+        text = rec.transcribe(audio)
+    return apply_replacements(text, repl) if rules else text
 
 
 # ---------------------------------------------------------------------------
@@ -1303,18 +1209,3 @@ def run_watching_folder(fn, folder, total_bytes, meter, interval=0.5):
         stop.set()
         t.join(timeout=2)
         meter.update(total_bytes if total_bytes else folder_size(folder), total_bytes, force=True)
-
-
-def test_api_key(api_key, provider=DEFAULT_PROVIDER, cfg=None):
-    p = PROVIDERS.get(provider, PROVIDERS[DEFAULT_PROVIDER])
-    if p.get("is_local") or not p.get("models_url"):
-        return False  # no key to test — caller should not have called this
-    try:
-        r = requests.get(
-            p["models_url"],
-            headers={"Authorization": f"Bearer {api_key}"},
-            timeout=5,
-        )
-        return r.status_code == 200
-    except Exception:
-        return False

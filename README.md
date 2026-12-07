@@ -106,8 +106,8 @@ discarded. Optional single keys paste or copy the last dictation again
 (*Settings → Advanced*), and the history window keeps past dictations with search and statistics.
 
 Speech is recognised on this computer by NVIDIA's Parakeet through sherpa-onnx: *primeline* for
-German, or *TDT 0.6B v3* for 25 European languages, which finds the language itself. Groq and
-OpenAI can be used instead. "Wrong -> Right" lines under *Names and terms* fix words in every
+German, or *TDT 0.6B v3* for 25 European languages, which finds the language itself. Nothing
+leaves the computer. "Wrong -> Right" lines under *Names and terms* fix words in every
 transcript.
 
 The timing of each dictation is in the log: `transcribed … (N pieces during the take)` and

@@ -23,15 +23,6 @@ def test_apply_replacements_whole_words_any_case_longest_first():
     assert core.apply_replacements(text, repl) == "Wir nutzen PostgreSQL und Parakeet, aber nicht Postgresql."
 
 
-def test_whisper_prompt_is_unique_and_bounded():
-    assert core.whisper_prompt(["a", "b", "a"]) == "a, b"
-    long = ["x" * 100] * 20
-    prompt = core.whisper_prompt(long)
-    assert prompt == "x" * 100          # duplicates collapse
-    many = [f"term{i:03d}" + "y" * 90 for i in range(20)]
-    assert len(core.whisper_prompt(many)) <= core.PROMPT_MAX_CHARS
-
-
 def test_vocabulary_terms_from_config():
     cfg = {"vocabulary": "Anna Schmidt\nParakit -> Parakeet\nParakeet"}
     assert core.vocabulary_terms(cfg) == ["Anna Schmidt", "Parakeet"]
@@ -44,13 +35,29 @@ def test_fresh_config_starts_on_the_local_model(tmp_path, monkeypatch):
     assert cfg["model"] == core.PROVIDERS["parakeet_local"]["default_model"]
 
 
-def test_config_without_provider_stays_on_groq(tmp_path, monkeypatch):
+def test_only_the_offline_model_is_offered():
+    assert list(core.PROVIDERS) == ["parakeet_local"]
+    assert core.DEFAULT_CONFIG["provider"] == "parakeet_local"
+    assert "api_key" not in core.DEFAULT_CONFIG and "openai_api_key" not in core.DEFAULT_CONFIG
+
+
+@pytest.mark.parametrize("saved", [
+    {"api_key": "gsk_x", "key": "f9"},                                   # from before providers existed
+    {"provider": "groq", "model": "whisper-large-v3-turbo", "api_key": "gsk_x"},
+    {"provider": "openai", "model": "gpt-4o-mini-transcribe", "openai_api_key": "sk-x"},
+])
+def test_a_removed_cloud_provider_falls_back_to_the_local_model(tmp_path, monkeypatch, saved):
     monkeypatch.setattr(core, "CONFIG_PATH", tmp_path / "config.json")
-    (tmp_path / "config.json").write_text(json.dumps({"api_key": "gsk_x", "key": "f9"}))
+    (tmp_path / "config.json").write_text(json.dumps(saved))
     cfg = core.load_config()
-    assert (cfg["provider"], cfg["model"]) == ("groq", "whisper-large-v3-turbo")
-    (tmp_path / "config.json").write_text(json.dumps({"provider": "openai"}))
-    assert core.load_config()["provider"] == "openai"
+    assert (cfg["provider"], cfg["model"]) == ("parakeet_local", core.PROVIDERS["parakeet_local"]["default_model"])
+
+
+def test_the_local_model_chosen_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, "CONFIG_PATH", tmp_path / "config.json")
+    (tmp_path / "config.json").write_text(json.dumps({"provider": "parakeet_local",
+                                                      "model": "parakeet-tdt-0.6b-v3-int8"}))
+    assert core.load_config()["model"] == "parakeet-tdt-0.6b-v3-int8"
 
 
 # --- paste shortcut per window -----------------------------------------------
