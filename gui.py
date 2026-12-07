@@ -62,6 +62,14 @@ TAP_SLACK_S = 0.1
 # keep working as hotkeys.)
 TOLERATED_KEYS = frozenset(core.KEY_MAP["super"]) | frozenset(core.KEY_MAP["shift"])
 
+# The skill keys: 1-9 while the assistant key is held are Krake's (Super+1
+# is peek, Super+2-9 are kept for skills; Cinnamon hands them to Krake as
+# custom shortcuts). They never cancel the assistant key's take; with any
+# other hotkey held they are other keys, as before. evdev reports the digit
+# row as KEY_1 (2) ... KEY_9 (10), pynput as the characters.
+SKILL_CHARS = frozenset("123456789")
+SKILL_EVDEV_CODES = frozenset(range(2, 11))
+
 CAPS_SETTLE_S = 0.15  # wait before reading Caps Lock after a change
 TRAILING_S = 0.15     # audio still recorded after the hotkey is released (was 0.25)
 
@@ -98,16 +106,26 @@ def _krake_problem(error) -> str:
     return tr("Krake did not answer: {err}", err=str(error)[:120])
 
 
+def is_skill_key(k) -> bool:
+    """1-9 on the digit row, from pynput or from evdev."""
+    if getattr(k, "char", None) in SKILL_CHARS:
+        return True
+    code = getattr(k, "code", None)
+    return isinstance(code, int) and code in SKILL_EVDEV_CODES
+
+
 def route_key(k, target_keys, recording, paste_keys=(), copy_keys=()):
     """What a key press means to Murmel: "hotkey", "cancel" (Esc during a
-    recording), "tolerated", "paste_last", "copy_last" (only while nothing
-    is recorded) or "other"."""
+    recording), "tolerated", "skill" (1-9), "paste_last", "copy_last" (only
+    while nothing is recorded) or "other"."""
     if k in target_keys:
         return "hotkey"
     if k == ESC and recording:
         return "cancel"
     if k in TOLERATED_KEYS:
         return "tolerated"
+    if is_skill_key(k):
+        return "skill"
     if not recording and k in paste_keys:
         return "paste_last"
     if not recording and k in copy_keys:
@@ -182,6 +200,7 @@ class Bridge(QObject):
     hotkey_release = pyqtSignal(bool)
     other_press = pyqtSignal()
     tolerated_press = pyqtSignal()          # Shift or Super, which cancel no recording
+    skill_press = pyqtSignal()              # 1-9: Krake's skills while the assistant key is held
     transcribed = pyqtSignal(str)
     error = pyqtSignal(str)
     notify = pyqtSignal(str, str, int)   # msg, urgency, timeout_ms
@@ -1431,6 +1450,7 @@ class MainWindow(QMainWindow):
         self.bridge.hotkey_press.connect(self.on_press)
         self.bridge.hotkey_release.connect(self.on_release)
         self.bridge.other_press.connect(self.on_other_press)
+        self.bridge.skill_press.connect(self.on_skill_press)
         self.bridge.tolerated_press.connect(self.on_tolerated_press)
         self.bridge.transcribed.connect(self.on_transcribed)
         self.bridge.error.connect(self.on_error)
@@ -1873,6 +1893,9 @@ class MainWindow(QMainWindow):
                     # Super / Shift alone, e.g. from the Copilot macro: not a
                     # cancel, but within the duck delay a shortcut (Alt+Shift).
                     self.bridge.tolerated_press.emit()
+                elif what == "skill":
+                    self._last_other = k
+                    self.bridge.skill_press.emit()
                 elif what == "paste_last":
                     self.bridge.paste_last.emit()
                 elif what == "copy_last":
@@ -2059,6 +2082,21 @@ class MainWindow(QMainWindow):
             self.set_status("ready", tr("Cancelled (combo)"))
             held = time.monotonic() - self.press_time
             core.log.info("cancelled after %.1fs by %s", held, self._last_other)    # no message: the pill fades out
+
+    def on_skill_press(self):
+        """1-9 while the assistant key is held: Krake's skill keys (Super+1
+        is peek). The take goes on; within the tap it starts now, as if held
+        past the tap, and Krake hears at once that it listens. With no
+        assistant key held, a digit is any other key."""
+        a = self._assistant
+        if a is None or a["over"]:
+            self.on_other_press()
+            return
+        core.log.info("assistant key %s with skill key %s", a["name"], self._last_other)
+        if a["waiting"]:
+            self._assistant_start()
+        if self.recording_active and not a["over"] and not a["listening"]:
+            self._assistant_listen()
 
     def on_tolerated_press(self):
         """Shift or Super: within the duck delay the hold is a shortcut
@@ -2731,6 +2769,9 @@ class MainWindow(QMainWindow):
             "resume-keys": lambda: (self._gate.resume(), core.log.info("keys resumed"), reply.send("ok")),
             "key-names": lambda: reply.send(json.dumps(keygate.key_names())),
             "record-key": lambda: self.record_key(reply),
+            "peek-start": lambda: (self._gate.peek(), core.log.info("peek: Esc and clicks are Krake's"),
+                                   reply.send("ok")),
+            "peek-end": lambda: (self._gate.end_peek(), core.log.info("peek over"), reply.send("ok")),
         }
         if command in keys:
             keys[command]()
@@ -2790,10 +2831,11 @@ class MainWindow(QMainWindow):
 
 
 SHOW_SERVER = "brepper-dictate-show"
-# The show socket's commands for Krake's Keys window; each answers one line
+# The show socket's commands for Krake's Keys window and its peek overlay; each answers one line
 # on its connection and closes it (Reply): "ok", the key names as JSON, or
 # the recorded key's name, "cancel", "unknown" or "timeout".
-KEY_COMMANDS = ("reload-keys", "pause-keys", "resume-keys", "key-names", "record-key")
+KEY_COMMANDS = ("reload-keys", "pause-keys", "resume-keys", "key-names", "record-key",
+                "peek-start", "peek-end")
 
 # Krake: the workstation's tray menu, which can run Murmel as a systemd user
 # service (murmel.service). It starts Murmel with --krake and switches it On

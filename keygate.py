@@ -11,6 +11,12 @@ Krake's Keys window asks on the show socket (gui.listen_for_show):
   record-key    the next key or button the listener sees, by its name in
                 core.KEY_MAP (Murmel's name for it); "cancel" for Esc,
                 "timeout" after RECORD_MAX_S. Murmel acts on no key meanwhile.
+  peek-start    Krake's peek overlay is up (Super+1 while the assistant key
+                is held): the user clicks or drags on it, and may press Esc
+                to close it. Those are Krake's, so the gate takes Esc and the
+                clicks and the running take goes on; every other key passes,
+                and letting go of the assistant key still ends the take.
+                Ends with peek-end, or by itself after PEEK_MAX_S.
 
 The listener asks press(k) and release(k) first: True means the gate took
 the key and Murmel does nothing with it. A key whose press the gate took has
@@ -34,12 +40,19 @@ import core
 
 PAUSE_MAX_S = 15.0
 RECORD_MAX_S = 10.0
+PEEK_MAX_S = 30.0
 CANCEL = "cancel"
 TIMEOUT = "timeout"
 UNKNOWN = "unknown"      # a key Murmel cannot use (a letter, an arrow)
 MODIFIER_NAMES = ("ctrl", "alt", "alt_r", "shift", "super")
 # Clicks are how the user gets about in Krake's window: never an answer.
 CLICKS = frozenset({("mouse", "left"), ("mouse", "right"), ("mouse", "middle")})
+CLICK_CODES = frozenset({272, 273, 274})   # evdev's BTN_LEFT, BTN_RIGHT, BTN_MIDDLE
+
+
+def is_click(k) -> bool:
+    """A left, right or middle click, from pynput or from evdev."""
+    return k in CLICKS or getattr(k, "code", None) in CLICK_CODES
 
 # Labels for Krake's list of Murmel's keys (key-names), in KEY_MAP's order.
 LABELS = {
@@ -81,6 +94,7 @@ class KeyGate:
         self._modifiers = set().union(*(self._map.get(n, set()) for n in MODIFIER_NAMES))
         self._lock = threading.Lock()
         self._pause_until = 0.0
+        self._peek_until = 0.0
         self._on_answer = None       # set while recording
         self._modifier = None        # a modifier down while recording, the answer if let go alone
         self._taken = set()          # keys whose press the gate took: their release too
@@ -97,6 +111,18 @@ class KeyGate:
     def paused(self) -> bool:
         with self._lock:
             return self._held()
+
+    def peek(self, seconds=PEEK_MAX_S):
+        with self._lock:
+            self._peek_until = self._clock() + min(max(seconds, 0.0), PEEK_MAX_S)
+
+    def end_peek(self):
+        with self._lock:
+            self._peek_until = 0.0
+
+    def peeking(self) -> bool:
+        with self._lock:
+            return self._clock() < self._peek_until
 
     def recording(self) -> bool:
         with self._lock:
@@ -131,6 +157,9 @@ class KeyGate:
             elif self._held():
                 self._taken.add(k)
                 return True
+            elif self._clock() < self._peek_until and (k == self._esc or is_click(k)):
+                self._taken.add(k)       # Krake's overlay: the take goes on
+                return True
             else:
                 return False
             on_answer = self._end() if answer else None
@@ -158,7 +187,7 @@ class KeyGate:
         """The answer this press gives, or None to wait on."""
         if k == self._esc:
             return CANCEL
-        if k in CLICKS:
+        if is_click(k):
             return None
         if k in self._modifiers:
             if self._modifier is None:

@@ -137,3 +137,46 @@ def test_key_names_have_labels_in_key_map_order():
     assert [n["name"] for n in names] == list(core.KEY_MAP)
     assert {"name": "mic_key", "label": "Mic key (Keychron)"} in names
     assert all(n["label"] for n in names)
+
+
+class EvdevButton:
+    """A mouse button as evdev reports it: BTN_LEFT, BTN_RIGHT, BTN_MIDDLE."""
+    def __init__(self, code):
+        self.code = code
+
+    def __eq__(self, other):
+        return isinstance(other, EvdevButton) and other.code == self.code
+
+    def __hash__(self):
+        return hash(("btn", self.code))
+
+
+def test_a_peek_takes_esc_and_clicks_and_lets_every_other_key_pass():
+    g = gate()
+    g.peek()
+    assert g.peeking()
+    assert g.press(ESC) and g.release(ESC)
+    assert g.press(("mouse", "left")) and g.release(("mouse", "left"))
+    assert g.press(EvdevButton(272)) and g.release(EvdevButton(272))
+    assert not g.press("cmd") and not g.release("cmd")     # the assistant key: its release ends the take
+    assert not g.press("f9") and not g.press(MIC_C)
+    assert not g.press(("mouse", "side"))                   # a thumb button stays a hotkey
+    g.end_peek()
+    assert not g.peeking() and not g.press(ESC)
+
+
+def test_a_peek_ends_by_itself_after_30_seconds():
+    clock = Clock()
+    g = gate(clock)
+    g.peek(120)                                             # at most 30 s, whatever Krake asks
+    clock.t += 29.9
+    assert g.press(ESC)
+    clock.t += 0.2
+    assert not g.peeking() and not g.press(("mouse", "left"))
+
+
+def test_an_evdev_click_is_no_recorded_key():
+    g = gate()
+    answers = recorded(g)
+    g.press(EvdevButton(272))
+    assert answers == [] and g.recording()
