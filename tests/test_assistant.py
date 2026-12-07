@@ -548,6 +548,128 @@ def test_the_mic_key_has_no_tap(held, app):
     assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
 
 
+# --- Krake's skill keys (Super+1 is peek) and its peek overlay ------------------------------
+
+class _Digit:
+    """1 on the digit row as evdev reports it (KEY_1)."""
+    code = 2
+
+
+class _Click:
+    """The left button as evdev reports it (BTN_LEFT)."""
+    code = 272
+
+
+def test_digits_are_skill_keys_from_pynput_and_evdev():
+    from pynput import keyboard
+    assert gui.route_key(keyboard.KeyCode.from_char("1"), set(), recording=True) == "skill"
+    assert gui.route_key(keyboard.KeyCode.from_char("9"), set(), recording=True) == "skill"
+    assert gui.route_key(_Digit(), set(), recording=True) == "skill"
+    assert gui.route_key(keyboard.KeyCode.from_char("0"), set(), recording=True) == "other"
+    assert gui.route_key(keyboard.KeyCode.from_char("a"), set(), recording=True) == "other"
+
+
+def _skill(held, key="1"):
+    held._last_other = key
+    held.bridge.skill_press.emit()
+    QApplication.processEvents()
+
+
+def test_super_1_keeps_the_take_and_it_goes_to_krake(super_held, app):
+    held = super_held
+    held.press("super")
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=2)
+    _skill(held, "1")                                                    # Super+1: peek
+    _skill(held, "2")                                                    # Super+2: a skill
+    assert held.recording_active and held.recorder.recording
+    held.on_release()
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
+    assert held.notes == [] and held.typed == []
+
+
+def test_super_1_within_the_duck_delay_tells_krake_at_once(super_held, app):
+    held = super_held
+    held.cfg["duck_delay_ms"] = 400
+    held.press("super")
+    _skill(held)
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=0.1)
+    settle(app, 0.5)
+    assert held.bus.calls == [("SetListening", True)]                    # told once
+    held.on_release()
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
+
+
+def test_super_1_within_the_tap_starts_the_take_at_once(super_tap, app):
+    held = super_tap
+    held.press("super")
+    assert not held.recording_active                                     # within the tap
+    _skill(held)
+    assert held.recording_active and held.recorder.recording            # started now
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=0.1)
+    held.on_release()
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
+    assert ("ToggleLauncher",) not in held.bus.calls                     # no tap
+
+
+def test_a_digit_with_a_dictation_key_held_still_cancels(super_held, app):
+    held = super_held
+    held.cfg["mode"] = "hold"
+    held.press("mouse_side")                                             # the dictation key
+    assert held.recording_active and held._assistant is None
+    _skill(held)
+    assert not held.recording_active
+
+
+@pytest.fixture
+def listened(held, monkeypatch):
+    """held, with the key gate and the listener's callbacks in front of it:
+    keys go through on_press / on_release as evdev or pynput sends them."""
+    from test_gui import CapturingListener
+    listeners = []
+    monkeypatch.setattr(gui, "_make_listener",
+                        lambda p, r: listeners.append(CapturingListener(p, r)) or listeners[-1])
+    held.cfg["key"] = "mouse_side"
+    held.restart_listener()
+    held.keys = listeners[-1]
+    return held
+
+
+def test_esc_clicks_and_drags_on_the_peek_overlay_keep_the_take(listened, app):
+    held = listened
+    held.keys.on_press(core.MIC_KEY)
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=2)
+    reply = gui.Reply()
+    held.remote_command("peek-start", reply)
+    assert reply.answer == "ok"
+    held.keys.on_press(gui.ESC)                                          # closes the overlay
+    held.keys.on_release(gui.ESC)
+    held.keys.on_press(("mouse", "left"))                                # a drag, pynput
+    held.keys.on_release(("mouse", "left"))
+    held.keys.on_press(_Click())                           # a click, evdev
+    held.keys.on_release(_Click())
+    held.keys.on_press(("mouse", "right"))
+    settle(app, 0.1)
+    assert held.recording_active and held.recorder.recording
+    reply = gui.Reply()
+    held.remote_command("peek-end", reply)
+    assert reply.answer == "ok" and not held._gate.peeking()
+    held.keys.on_release(core.MIC_KEY)                                   # letting go ends the take
+    assert wait_for(lambda: ("InsertText", TEXT, False) in held.bus.calls, app)
+
+
+def test_after_the_peek_esc_cancels_again(listened, app):
+    held = listened
+    held.remote_command("peek-start", gui.Reply())
+    held.remote_command("peek-end", gui.Reply())
+    held.keys.on_press(core.MIC_KEY)
+    assert wait_for(lambda: held.bus.calls == [("SetListening", True)], app, timeout=2)
+    held.keys.on_press(gui.ESC)
+    assert wait_for(lambda: not held.recording_active, app, timeout=1)
+    held.keys.on_release(core.MIC_KEY)
+    settle(app, 0.2)
+    assert held.transcribed == []
+
+
 # --- telling Krake when the take speaks (speaking.py) ---------------------------------------
 
 def _sound(seconds, rms):

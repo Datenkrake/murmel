@@ -1127,6 +1127,8 @@ def test_the_keys_commands_answer_on_the_socket(keyed, app, monkeypatch):
     assert ask(b"record-key", then=lambda: keyed.listener_now().on_press(core.MIC_KEY)) == "mic_key\n"
     assert ask(b"pause-keys") == "ok\n" and keyed._gate.paused()
     assert ask(b"resume-keys") == "ok\n" and not keyed._gate.paused()
+    assert ask(b"peek-start") == "ok\n" and keyed._gate.peeking()
+    assert ask(b"peek-end") == "ok\n" and not keyed._gate.peeking()
     server.close()
 
 
