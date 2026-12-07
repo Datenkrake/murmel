@@ -263,7 +263,7 @@ class SettingsDialog(QDialog):
         self._dl_fraction.connect(lambda f: _show_fraction(self.local_progress, f))
         self._dl_done.connect(self._on_download_done)
         self.refresh_model_box(self.cfg.get("model", core.DEFAULT_MODEL))
-        self.on_provider_changed()
+        self._refresh_local_status()
         self._update_extra_key_rows()
         self._update_learn_key_rows()
         self._update_assistant_key_rows()
@@ -393,50 +393,11 @@ class SettingsDialog(QDialog):
         self._build_assistant_rows()
 
         self.form = self._card_form(tr("Speech recognition"), cards=self._general_cards)
-        self.provider_box = QComboBox()
-        # The offline model first, the cloud and server providers follow as "Optional".
-        for pid, pdef in sorted(core.PROVIDERS.items(), key=lambda kv: not kv[1].get("is_local")):
-            label = tr(pdef["label"]) if pdef.get("is_local") else tr("Optional: {label}", label=tr(pdef["label"]))
-            self.provider_box.addItem(label, pid)
-        i = self.provider_box.findData(cfg.get("provider", core.FRESH_PROVIDER))
-        self.provider_box.setCurrentIndex(max(i, 0))
-        self.provider_box.currentIndexChanged.connect(self.on_provider_changed)
-        self.form.addRow(tr("Provider:"), self.provider_box)
-
-        # --- API key row (hidden when a local provider is selected) ---
-        self.api_key_edit = QLineEdit()
-        self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        show_btn = QPushButton(tr("show"))
-        show_btn.setCheckable(True)
-        show_btn.toggled.connect(
-            lambda on: self.api_key_edit.setEchoMode(
-                QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password
-            )
-        )
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(self.api_key_edit)
-        row.addWidget(show_btn)
-        self.api_key_wrap = QWidget()
-        self.api_key_wrap.setLayout(row)
-        self.api_key_label = QLabel()
-        self.form.addRow(self.api_key_label, self.api_key_wrap)
-
-        # Per-provider key cache — only providers that actually take a key.
-        self._keys = {
-            pid: cfg.get(pdef["key_field"], "")
-            for pid, pdef in core.PROVIDERS.items()
-            if pdef.get("key_field")
-        }
-
         self.model_box = QComboBox()
         self.form.addRow(tr("Model:"), self.model_box)
-        # A local model of its own: whether it is there, and its download button.
-        self.model_box.currentIndexChanged.connect(
-            lambda _: self._refresh_local_status() if core.PROVIDERS[self.provider_box.currentData()].get("is_local")
-            else None)
+        # Whether the chosen model is there, and its download button.
+        self.model_box.currentIndexChanged.connect(lambda _: self._refresh_local_status())
 
-        # --- Local-STT panel (shown only when a local provider is selected) ---
         self.local_status_label = QLabel()
         self.local_status_label.setWordWrap(True)
         self.form.addRow(tr("Local model:"), self.local_status_label)
@@ -447,12 +408,14 @@ class SettingsDialog(QDialog):
         self.local_progress.setRange(0, PROGRESS_STEPS)
         self.form.addRow("", self.local_progress)
         self._downloading_local = False
+        self._show(self.local_progress, False)
 
-        self.test_btn = QPushButton(tr("Test API key"))
-        self.test_btn.clicked.connect(self.on_test)
-        self.form.addRow("", self.test_btn)
-
-        self.hint = QLabel()
+        self.hint = QLabel(tr(
+            "Runs entirely offline on your CPU. Models: parakeet-primeline (German) or NVIDIA "
+            "Parakeet TDT 0.6B v3 (25 languages, it finds the language itself), each ~650 MB, "
+            "CC-BY-4.0. Attribution: primeline · NVIDIA · "
+            "<a href='https://github.com/k2-fsa/sherpa-onnx'>k2-fsa/sherpa-onnx</a>."
+        ))
         self.hint.setWordWrap(True)
         self.hint.setOpenExternalLinks(True)
         self.hint.setObjectName("cardNote")
@@ -461,10 +424,9 @@ class SettingsDialog(QDialog):
         self.vocab_edit = QPlainTextEdit(cfg.get("vocabulary", "") or "")
         self.vocab_edit.setPlaceholderText(tr("Jane Doe\nParakeet\nPost Gres -> PostgreSQL"))
         self.vocab_edit.setToolTip(tr(
-            "A term is sent to Groq and OpenAI as the Whisper prompt (the local model\n"
-            "has none) and given to the written-text model as its word list.\n"
-            "\"Wrong -> Right\" is replaced in every transcript, whole words, any case,\n"
-            "also offline. \"#\" starts a comment."
+            "A term is given to the written-text model as its word list.\n"
+            "\"Wrong -> Right\" is replaced in every transcript, whole words, any case.\n"
+            "\"#\" starts a comment."
         ))
         self.vocab_edit.setFixedHeight(140)
         self._bonus = dict(cfg.get("hotword_bonus") or {})    # the list may forget words and their preference
@@ -597,8 +559,6 @@ class SettingsDialog(QDialog):
             "this system; more brings little. Changing this rebuilds the recognizer."
         ))
         f.addRow(tr("CPU threads:"), self.local_threads_box)
-        self.adv_stt_none = self._note(tr("Nothing to set for this provider."))
-        f.addRow(self.adv_stt_none)
 
     def _build_advanced_page(self):
         page, v = self._page(self._advanced_cards, top=self._note(tr("Settings most people never need to change.")))
@@ -958,57 +918,6 @@ class SettingsDialog(QDialog):
         return box
 
     # ------------------------------------------------------------------ Written text
-    def on_provider_changed(self):
-        # Persist edits to the previously-shown provider's key (if any) before
-        # swapping the display to the newly selected provider.
-        prev = getattr(self, "_shown_provider", None)
-        if prev is not None and prev in self._keys:
-            self._keys[prev] = self.api_key_edit.text().strip()
-
-        pid = self.provider_box.currentData()
-        pdef = core.PROVIDERS[pid]
-        self._shown_provider = pid
-        is_local = pdef.get("is_local", False)
-
-        # HTTP-provider widgets
-        if not is_local:
-            self.api_key_label.setText(tr("{label} API key:", label=tr(pdef["label"])))
-            self.api_key_edit.setText(self._keys.get(pid, ""))
-            self.api_key_edit.setPlaceholderText(f"{pdef['key_prefix']}...")
-
-        # Toggle row visibility. QFormLayout.setRowVisible(widget, bool) hides
-        # both the field and its label.
-        self._show(self.api_key_wrap, not is_local)
-        self._show(self.model_box, len(pdef["models"]) > 1 or not is_local)
-        self._show(self.test_btn, not is_local)
-        self._show(self.local_status_label, is_local)
-        self._show(self.local_download_btn, is_local)
-        self._show(self.local_progress, is_local and self._downloading_local)
-        self._show(self.local_threads_box, is_local)
-        self._show(self.adv_stt_none, not is_local)
-
-        # Hint text at the bottom of the dialog.
-        if is_local:
-            self.hint.setText(tr(
-                "Runs entirely offline on your CPU. Models: parakeet-primeline (German) or NVIDIA "
-                "Parakeet TDT 0.6B v3 (25 languages, it finds the language itself), each ~650 MB, "
-                "CC-BY-4.0. Attribution: primeline · NVIDIA · "
-                "<a href='https://github.com/k2-fsa/sherpa-onnx'>k2-fsa/sherpa-onnx</a>."
-            ))
-        elif pid == "openai":
-            self.hint.setText(tr(
-                "OpenAI key: <a href='https://platform.openai.com/api-keys'>platform.openai.com/api-keys</a>."
-            ))
-        else:
-            self.hint.setText(tr(
-                "Get a free Groq API key at <a href='https://console.groq.com'>console.groq.com</a>."
-            ))
-
-        # The saved model while the saved provider is shown; another provider starts on its default.
-        self.refresh_model_box(self.cfg.get("model") if pid == self.cfg.get("provider") else pdef["default_model"])
-        if is_local:
-            self._refresh_local_status()
-
     def _refresh_local_status(self):
         try:
             import local_stt
@@ -1056,8 +965,7 @@ class SettingsDialog(QDialog):
         self.local_download_btn.setText(tr("Re-download model") if ok else tr("Retry download"))
 
     def refresh_model_box(self, preferred_model):
-        pid = self.provider_box.currentData()
-        pdef = core.PROVIDERS[pid]
+        pdef = core.PROVIDERS[core.DEFAULT_PROVIDER]
         self.model_box.blockSignals(True)
         self.model_box.clear()
         for label, mid in pdef["models"]:
@@ -1068,28 +976,7 @@ class SettingsDialog(QDialog):
         self.model_box.setCurrentIndex(max(i, 0))
         self.model_box.blockSignals(False)
 
-    def on_test(self):
-        key = self.api_key_edit.text().strip()
-        if not key:
-            QMessageBox.warning(self, core.APP_NAME, tr("Enter an API key first."))
-            return
-        self.test_btn.setEnabled(False)
-        self.test_btn.setText(tr("Testing..."))
-        QApplication.processEvents()
-        ok = core.test_api_key(key, self.provider_box.currentData())
-        self.test_btn.setEnabled(True)
-        self.test_btn.setText(tr("Test API key"))
-        if ok:
-            QMessageBox.information(self, core.APP_NAME, tr("API key works."))
-        else:
-            QMessageBox.warning(self, core.APP_NAME, tr("API key rejected."))
-
     def values(self):
-        # Sync current field back into the per-provider cache first, but only
-        # if the shown provider actually has a key_field (local providers don't).
-        pid = self.provider_box.currentData()
-        if pid in self._keys:
-            self._keys[pid] = self.api_key_edit.text().strip()
         # The dictation hotkey wins; the same key cannot do two things.
         paste_key = self.paste_key_box.currentData()
         copy_key = self.copy_key_box.currentData()
@@ -1105,9 +992,7 @@ class SettingsDialog(QDialog):
             "assistant_tap_ms":      int(self.assistant_tap_box.value()),
             "history_days":          int(self.history_box.currentData()),
             "word_samples_days":     int(self.samples_box.currentData()),
-            "provider":              pid,
-            "api_key":               self._keys.get("groq", ""),
-            "openai_api_key":        self._keys.get("openai", ""),
+            "provider":              core.DEFAULT_PROVIDER,
             "key_modes":             self._key_modes(),
             "pill":                  self.pill_box.currentData(),
             "output_method":         self.output_box.currentData(),
@@ -1785,10 +1670,6 @@ class MainWindow(QMainWindow):
     def _preload_local_if_needed(self):
         """Kick off the parakeet recognizer load in the background so the first
         real dictation isn't slowed by the ~0.8s model load + warmup."""
-        provider = self.cfg.get("provider")
-        pdef = core.PROVIDERS.get(provider, {})
-        if not pdef.get("is_local"):
-            return
         try:
             import local_stt
         except ImportError:
@@ -1833,9 +1714,7 @@ class MainWindow(QMainWindow):
             w = self.info_chips.takeAt(0).widget()
             if w is not None:
                 w.deleteLater()
-        pdef = core.PROVIDERS.get(self.cfg.get("provider"), {})
-        chips = [tr("Offline") if pdef.get("is_local") else tr(pdef.get("label", "")) if pdef else "",
-                 self.cfg.get("model", "")]
+        chips = [tr("Offline"), self.cfg.get("model", "")]
         thr = float(self.cfg.get("threshold", 0.0))
         if thr > 0:
             chips.append(tr("Min hold: {thr}s", thr=f"{thr:.1f}"))
@@ -2459,7 +2338,7 @@ class MainWindow(QMainWindow):
     def start_recording(self, duck_now=True) -> bool:
         """Start a take; duck_now=False leaves the other sound to the caller."""
         if not core.provider_key(self.cfg):
-            self.set_status("error", tr("No API key — open Settings"))
+            self.set_status("error", tr("No speech model — open Settings"))
             return False
         # Other programs' microphones (a meeting) go quiet first, before the
         # duck delay: no word of the take reaches them.
@@ -2617,8 +2496,7 @@ class MainWindow(QMainWindow):
             except RuntimeError:            # closed: Qt has deleted it
                 pass
         key = (getattr(self, "_learn_key_name", "") or "").upper().replace("_", " ")
-        local = core.PROVIDERS.get(self.cfg.get("provider"), {}).get("is_local")
-        win = learn.LearnWindow(heard, audio, key, self._learn_recognizer if local else None,
+        win = learn.LearnWindow(heard, audio, key, self._learn_recognizer,
                                 suggest=self._suggester())
         win.learned.connect(self.learn_word)
         self._learn_win = win
@@ -2732,12 +2610,11 @@ class MainWindow(QMainWindow):
 
     def _select_local_model(self):
         """The local model this PC dictates with (both recognizers use it)."""
-        if core.PROVIDERS.get(self.cfg.get("provider"), {}).get("is_local"):
-            try:
-                import local_stt
-                local_stt.select(self.cfg.get("model", ""))
-            except ImportError:
-                pass
+        try:
+            import local_stt
+            local_stt.select(self.cfg.get("model", ""))
+        except ImportError:
+            pass
 
     def _copy_last_field(self):
         """The button below the last dictation: copies what the field shows now."""

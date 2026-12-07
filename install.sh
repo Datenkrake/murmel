@@ -112,7 +112,7 @@ cat > ~/.local/share/applications/dictate.desktop <<EOF
 Type=Application
 Name=Dictate
 GenericName=Voice dictation
-Comment=Voice dictation to keyboard (Groq / OpenAI Whisper / offline Parakeet)
+Comment=Voice dictation to keyboard (offline Parakeet)
 Exec="${VENV}/bin/python" "${SCRIPT_DIR}/gui.py"
 Path=${SCRIPT_DIR}
 Icon=audio-input-microphone
@@ -130,7 +130,5 @@ echo "Launch:"
 echo "  - From app menu: 'Dictate'"
 echo "  - From shell:    ${VENV}/bin/python ${SCRIPT_DIR}/gui.py"
 echo
-echo "On first launch: open Settings and pick a provider."
-echo "  - Groq (cloud, free tier):  https://console.groq.com"
-echo "  - OpenAI (cloud):           https://platform.openai.com/api-keys"
-echo "  - Local (offline German):   click 'Download model' in Settings (~640 MB, one-time)"
+echo "On first launch: the welcome downloads the offline speech model (~640 MB, one-time)."
+echo "  Settings → Speech recognition chooses the model and downloads it again."

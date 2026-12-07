@@ -1,7 +1,7 @@
 """The first start: three short steps instead of the whole settings.
 
     1  How Murmel works    everything on this PC (offline), or the full
-                           set-up (a cloud service)
+                           set-up
     2  The key             which key starts a dictation, hold or tap
     3  Try it              a field to dictate into, while the speech model
                            finishes loading
@@ -151,7 +151,7 @@ class WelcomeDialog(QDialog):
         v.setSpacing(theme.SPACE["m"])
         self.way = QButtonGroup(self)
         self.r_local = QRadioButton(tr("Everything on this PC (offline, free)"))
-        self.r_advanced = QRadioButton(tr("Set it up myself (cloud service)"))
+        self.r_advanced = QRadioButton(tr("Set it up myself"))
         for i, r in enumerate((self.r_local, self.r_advanced)):
             self.way.addButton(r, i)
         self.r_local.setChecked(True)

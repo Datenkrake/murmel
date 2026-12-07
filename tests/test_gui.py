@@ -52,9 +52,12 @@ def app():
 def window(app, monkeypatch, tmp_path):
     monkeypatch.setattr(history, "HISTORY_PATH", tmp_path / "history.jsonl")
     # duck_delay_ms 0: a held key ducks at once, unless a test sets a delay.
-    cfg = dict(core.DEFAULT_CONFIG, mode="toggle", threshold=0.0, provider="groq", api_key="gsk_x",
-               duck_delay_ms=0)
+    cfg = dict(core.DEFAULT_CONFIG, mode="toggle", threshold=0.0, duck_delay_ms=0)
     monkeypatch.setattr(core, "load_config", lambda: dict(cfg))
+    # The speech model counts as there, but is never loaded: transcribe is faked below.
+    monkeypatch.setattr(core, "provider_key", lambda c: "installed")
+    import local_stt
+    monkeypatch.setattr(local_stt, "preload", lambda *a, **kw: None)
     monkeypatch.setattr(core, "save_config", lambda c: None)
     monkeypatch.setattr(gui, "_make_listener", lambda *a, **kw: FakeListener())
     monkeypatch.setattr(core, "active_window", lambda: ("notepad", "Untitled"))
@@ -161,7 +164,7 @@ def test_dictation_lands_in_history_and_can_be_inserted_again(window, app):
     assert window.typed == ["Hallo Welt, das ist ein Test. "]   # a space for the next dictation
     (e,) = history.load(window.cfg)
     assert (e["text"], e["raw"], e["app"], e["title"], e["provider"], e["words"]) == \
-        ("Hallo Welt, das ist ein Test.", "Hallo Welt, das ist ein Test.", "notepad", "Untitled", "groq", 6)
+        ("Hallo Welt, das ist ein Test.", "Hallo Welt, das ist ein Test.", "notepad", "Untitled", "parakeet_local", 6)
     assert abs(e["seconds"] - 1.0) < 0.01
     window.paste_last()
     assert wait_for(lambda: len(window.typed) == 2, app)
@@ -188,6 +191,16 @@ def test_history_window_lists_searches_and_counts(window, app):
     assert hw.stat_labels["words"].text() == "5" and hw.stat_labels["dictations"].text() == "2"
     assert hw.stat_labels["wpm"].text() == "50"          # 5 words in 6 s
     hw.close()
+
+
+def test_settings_offer_only_the_offline_models(app):
+    dlg = gui.SettingsDialog(dict(core.DEFAULT_CONFIG, model="parakeet-tdt-0.6b-v3-int8", api_key="gsk_x"))
+    assert not hasattr(dlg, "provider_box") and not hasattr(dlg, "api_key_edit")
+    models = [dlg.model_box.itemData(i) for i in range(dlg.model_box.count())]
+    assert models == [m for _, m in core.PROVIDERS["parakeet_local"]["models"]]
+    v = dlg.values()
+    assert (v["provider"], v["model"]) == ("parakeet_local", "parakeet-tdt-0.6b-v3-int8")
+    assert "api_key" not in v and "openai_api_key" not in v
 
 
 def test_settings_offer_history_and_last_dictation_keys(app):
@@ -491,7 +504,7 @@ def test_tray_start_and_minimize_keep_the_window_off_the_taskbar(window, app, mo
     monkeypatch.setattr(window, "tray", types.SimpleNamespace(isVisible=lambda: True))
     assert gui.starts_in_tray(["gui.py", "--tray"], window)
     assert not gui.starts_in_tray(["gui.py"], window)
-    window.cfg["api_key"] = ""                       # setup not done: the window shows
+    monkeypatch.setattr(core, "provider_key", lambda c: "")   # setup not done: the window shows
     assert not gui.starts_in_tray(["gui.py", "--tray"], window)
     window.show()
     window.showMinimized()
