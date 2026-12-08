@@ -139,11 +139,20 @@ keyboards with different keys.
   while Super is down). Better still, take Super off the menu: on Cinnamon, the menu applet's
   *Keyboard shortcut to open and close the menu* left empty. `0`: no tap; the take starts at
   the press, and a press shorter than the duck delay is nothing (or the desktop's menu).
-- **Skill keys and peek.** 1–9 while the assistant key is held are Krake's (Super+1 is peek,
-  Super+2–9 kept for skills; Cinnamon hands them to Krake as custom shortcuts): the take goes
-  on, and within the tap it starts at once and Krake hears it listens. Between `peek-start` and
+- **Skill keys, peek and who hears.** 1–9, the key left of 1 (^ on a German layout, ` on a US
+  one) and Tab while the assistant key is held are Krake's (Super+1–9 kept for skills, Super+^
+  peek, Super+Tab and Super+Shift+Tab step round Krake's addressee ring; Cinnamon hands them to
+  Krake as custom shortcuts): the take goes on, and within the tap it starts at once and Krake
+  hears it listens. Between `peek-start` and
   `peek-end` on the show socket (answered `ok`; at most 30 s), Esc, clicks and drags on Krake's
   overlay cancel nothing; letting go of the key still ends the take.
+- **Who hears, in the pill.** Krake tells Murmel who will hear the take (its D-Bus signal
+  `Addressee` on `/de/datenkrake/Krake`, `addressee.py`): the assistant keeps the pill's usual
+  look; a workshop, the keeper or the Engineer tints the glass in its colour and shows its figure,
+  round on the night and a little larger than the pill, at its left end. Each Super+Tab slides
+  the figure out and the next one in; while you step, the targets either side in the ring show
+  faintly beside the pill, and they go a moment after you stop. A Krake that does not send it
+  leaves the pill as it was.
 - An assistant key always holds, even where hotkeys toggle. A key that dictates or learns stays
   with that and is left out here (also one that shares a key with it: ALT R next to ALT).
 - Without Krake there is a notice and the take is thrown away. Text that Krake cannot take is put
