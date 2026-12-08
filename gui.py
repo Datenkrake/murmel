@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
 )
 from pynput import keyboard, mouse
 
+import addressee
 import assistant
 import capslock
 import core
@@ -62,13 +63,18 @@ TAP_SLACK_S = 0.1
 # keep working as hotkeys.)
 TOLERATED_KEYS = frozenset(core.KEY_MAP["super"]) | frozenset(core.KEY_MAP["shift"])
 
-# The skill keys: 1-9 while the assistant key is held are Krake's (Super+1
-# is peek, Super+2-9 are kept for skills; Cinnamon hands them to Krake as
-# custom shortcuts). They never cancel the assistant key's take; with any
-# other hotkey held they are other keys, as before. evdev reports the digit
-# row as KEY_1 (2) ... KEY_9 (10), pynput as the characters.
-SKILL_CHARS = frozenset("123456789")
-SKILL_EVDEV_CODES = frozenset(range(2, 11))
+# Krake's keys while the assistant key is held: 1-9 are kept for skills,
+# the key left of 1 (^ on a German layout, ` on a US one) is peek, Tab and
+# Shift+Tab step round the addressee ring (Krake's ADR 0054, 0058; Cinnamon
+# hands them to Krake as custom shortcuts). They never cancel the assistant
+# key's take; with any other hotkey held they are other keys, as before.
+# evdev reports the digit row as KEY_1 (2) ... KEY_9 (10), the key left of 1
+# as KEY_GRAVE (41) and Tab as KEY_TAB (15); pynput the digits as
+# characters, the key left of 1 as ^ (a dead key) or `, and Tab as Key.tab
+# (X's Tab, or ISO_Left_Tab with Shift).
+SKILL_CHARS = frozenset("123456789^`")
+SKILL_EVDEV_CODES = frozenset(range(2, 11)) | {15, 41}
+SKILL_VKS = frozenset({0xff09, 0xfe20, 0xfe52, 0x60, 0x5e})   # Tab, ISO_Left_Tab, dead_circumflex, grave, asciicircum
 
 CAPS_SETTLE_S = 0.15  # wait before reading Caps Lock after a change
 TRAILING_S = 0.15     # audio still recorded after the hotkey is released (was 0.25)
@@ -107,8 +113,15 @@ def _krake_problem(error) -> str:
 
 
 def is_skill_key(k) -> bool:
-    """1-9 on the digit row, from pynput or from evdev."""
+    """One of Krake's keys while the assistant key is held: 1-9 on the
+    digit row, the key left of 1 (peek) or Tab (the addressee ring), from
+    pynput or from evdev."""
     if getattr(k, "char", None) in SKILL_CHARS:
+        return True
+    vk = getattr(k, "vk", None)
+    if vk is None:
+        vk = getattr(getattr(k, "value", None), "vk", None)   # pynput's Key.tab
+    if isinstance(vk, int) and vk in SKILL_VKS:
         return True
     code = getattr(k, "code", None)
     return isinstance(code, int) and code in SKILL_EVDEV_CODES
@@ -116,7 +129,7 @@ def is_skill_key(k) -> bool:
 
 def route_key(k, target_keys, recording, paste_keys=(), copy_keys=()):
     """What a key press means to Murmel: "hotkey", "cancel" (Esc during a
-    recording), "tolerated", "skill" (1-9), "paste_last", "copy_last" (only
+    recording), "tolerated", "skill" (1-9, ^, Tab), "paste_last", "copy_last" (only
     while nothing is recorded) or "other"."""
     if k in target_keys:
         return "hotkey"
@@ -200,7 +213,7 @@ class Bridge(QObject):
     hotkey_release = pyqtSignal(bool)
     other_press = pyqtSignal()
     tolerated_press = pyqtSignal()          # Shift or Super, which cancel no recording
-    skill_press = pyqtSignal()              # 1-9: Krake's skills while the assistant key is held
+    skill_press = pyqtSignal()              # 1-9, ^, Tab: Krake's keys while the assistant key is held
     transcribed = pyqtSignal(str)
     error = pyqtSignal(str)
     notify = pyqtSignal(str, str, int)   # msg, urgency, timeout_ms
@@ -1467,6 +1480,8 @@ class MainWindow(QMainWindow):
         self._gate = keygate.KeyGate(esc=ESC)    # holds the keys still while Krake records one
         self._record_session = None
         self.krake_link = assistant.Krake()      # the assistant key's calls to Krake
+        # Who hears the assistant key, as Krake says (its Addressee signal): the pill shows it.
+        self._addressee = addressee.Listener(self.on_addressee) if core.IS_LINUX else None
         self._assistant = None           # the assistant key's hold: {"press", "name", "listening", "over"}
         self._assistant_take = False     # the take being transcribed goes to the assistant
         self._feed = None                # speaking.Feed: Krake hears when the held assistant key's take speaks
@@ -2083,11 +2098,19 @@ class MainWindow(QMainWindow):
             held = time.monotonic() - self.press_time
             core.log.info("cancelled after %.1fs by %s", held, self._last_other)    # no message: the pill fades out
 
+    def on_addressee(self, payload):
+        """Krake says who hears the assistant key now (addressee.py): the
+        pill wears the target's colour and figure, the assistant its usual look."""
+        core.log.info("assistant key: %s hears (step %s)", payload["name"] or "?", payload["step"])
+        if self.pill is not None:
+            self.pill.addressee(payload)
+
     def on_skill_press(self):
-        """1-9 while the assistant key is held: Krake's skill keys (Super+1
-        is peek). The take goes on; within the tap it starts now, as if held
-        past the tap, and Krake hears at once that it listens. With no
-        assistant key held, a digit is any other key."""
+        """1-9, ^ or Tab while the assistant key is held: Krake's keys
+        (Super+^ is peek, Super+Tab steps round the addressee ring). The
+        take goes on; within the tap it starts now, as if held past the
+        tap, and Krake hears at once that it listens. With no assistant
+        key held, such a key is any other key."""
         a = self._assistant
         if a is None or a["over"]:
             self.on_other_press()

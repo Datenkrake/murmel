@@ -4,6 +4,15 @@ Milk glass with thin dark waves. Recording: the waves rise with the
 microphone level and breathe when it is quiet. Transcribing: one pulse runs
 across until the text is out. Then the pill fades away.
 
+While the assistant key is held it shows who hears you (Krake's ADR 0058,
+addressee.py): the assistant in the usual look; a workshop, the keeper or
+the Engineer in its colour (the glass tinted) and its figure, round on the
+night as Krake's talk draws it, at the pill's left end and a little larger
+than the pill. Each Super+Tab slides the figure out and the next one in
+(STEP_MS) while the colour follows; while Tab is in use the targets either
+side in the ring show faintly beside the pill, so you see what comes next,
+and settle away once you stop stepping (RING_SETTLE_MS).
+
 It never takes the focus (an X11 override-redirect window that lets every
 click through), so the text still goes to the window you dictate into. It
 draws only while it is shown; hidden, it costs nothing.
@@ -11,7 +20,7 @@ draws only while it is shown; hidden, it costs nothing.
 import math
 import time
 
-from PyQt6.QtCore import QPropertyAnimation, QRect, QRectF, Qt, QTimer
+from PyQt6.QtCore import QByteArray, QPoint, QPropertyAnimation, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QBrush, QColor, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QWidget
 
@@ -35,6 +44,17 @@ FPS = 40
 FADE_MS = 140
 ATTACK, RELEASE = 0.55, 0.12   # how fast the bars follow a louder / a quieter sound
 GAIN = 7.0                     # speech at a peak of ~0.15 fills the bars
+# Who hears the assistant key (addressee.py): room round the pill for the
+# ring and the figure, which grows a little past the pill's height.
+PAD_X, PAD_Y = 48, 6
+FIGURE = HEIGHT + 6            # the figure's circle, px
+NIGHT = (18, 14, 25)           # behind a figure, as in Krake's talk (#120e19)
+TINT = 0.30                    # how far the target's colour tints the glass
+INK_TINT = 0.55                # and the waves
+NEIGHBOUR = 22                 # a target beside the pill while Tab is in use
+STEP_MS = 220                  # one step's slide and colour change
+RING_SETTLE_MS = 1200          # the ring stays this long after the last step
+RING_FADE_MS = 250
 
 
 def place(area, position="bottom"):
@@ -56,7 +76,7 @@ class DictationPill(QWidget):
         for a in (Qt.WidgetAttribute.WA_TranslucentBackground, Qt.WidgetAttribute.WA_ShowWithoutActivating,
                   Qt.WidgetAttribute.WA_TransparentForMouseEvents):
             self.setAttribute(a)
-        self.setFixedSize(WIDTH, HEIGHT)
+        self.setFixedSize(WIDTH + 2 * PAD_X, HEIGHT + 2 * PAD_Y)   # the pill, and room round it
         self._level_of = level
         self._position = position
         self._state = ""            # "recording" | "busy" | ""
@@ -68,12 +88,55 @@ class DictationPill(QWidget):
         self._timer.timeout.connect(self._tick)
         self._fade = QPropertyAnimation(self, b"windowOpacity", self)
         self._fade.setDuration(FADE_MS)
+        self._clock = time.monotonic
+        self._target = None         # who hears, when not the assistant: {"name", "figure", "colour"}
+        self._before = None         # who heard before the last step (its figure slides out)
+        self._step = 0              # the last step: +1, -1, or 0 (the key went down)
+        self._step_at = 0.0
+        self._ring = []             # the ring as Krake took it, and where it stands
+        self._index = 0
+        self._ring_until = 0.0      # the ring shows until then (monotonic s)
+        self._figures = {}          # figure name -> QSvgRenderer
 
     # -- what the app calls ---------------------------------------------------
 
     def recording(self, learn=False):
         self._learn = learn
         self._set("recording")
+
+    def addressee(self, payload):
+        """Krake says who hears the assistant key (addressee.parse): the
+        target's look, the ring and the step that led there. The assistant
+        (or a bubble being answered) keeps the usual look."""
+        now = self._clock()
+        target = None
+        if not payload.get("assistant") and not payload.get("bubble"):
+            target = {k: payload.get(k, "") for k in ("name", "figure", "colour")}
+        self._before = self._target if payload.get("step") else None
+        self._target, self._step, self._step_at = target, payload.get("step", 0), now
+        self._ring, self._index = list(payload.get("ring") or []), payload.get("index", 0)
+        if self._step:
+            self._ring_until = now + RING_SETTLE_MS / 1000
+        for figure, svg in (payload.get("figures") or {}).items():
+            if figure not in self._figures and svg:
+                from PyQt6.QtSvg import QSvgRenderer
+                renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
+                if renderer.isValid():
+                    self._figures[figure] = renderer
+        self.update()
+
+    def target(self):
+        """Who the pill shows as hearing: None for the assistant."""
+        return self._target
+
+    def ring_shown(self):
+        """How strongly the ring shows beside the pill now, 0..1."""
+        now = self._clock()
+        if not self._ring or len(self._ring) < 2 or not self._ring_until:
+            return 0.0
+        if now < self._ring_until:
+            return min(1.0, (now - self._step_at) * 1000 / RING_FADE_MS + 0.35)
+        return max(0.0, 1.0 - (now - self._ring_until) * 1000 / RING_FADE_MS)
 
     def busy(self):
         if self.isVisible() and self._state:
@@ -111,6 +174,7 @@ class DictationPill(QWidget):
             self._fade.stop()
             self._timer.stop()
             self.hide()
+            self._target, self._before, self._ring, self._ring_until = None, None, [], 0.0   # the take is over
 
     def spot(self):
         """Where the pill shows (or would show) on the screen with the pointer,
@@ -119,7 +183,7 @@ class DictationPill(QWidget):
         return place(screen.availableGeometry(), self._position), self._position
 
     def _place(self):
-        self.move(self.spot()[0].topLeft())
+        self.move(self.spot()[0].topLeft() - QPoint(PAD_X, PAD_Y))
 
     def _tick(self):
         if self._state == "recording":
@@ -128,11 +192,90 @@ class DictationPill(QWidget):
             self._level += (target - self._level) * k
         self.update()
 
+    # -- who hears -------------------------------------------------------------
+
+    def _progress(self):
+        """How far the last step's change has gone, 0..1, eased."""
+        if not self._step:
+            return 1.0
+        t = min(1.0, max(0.0, (self._clock() - self._step_at) * 1000 / STEP_MS))
+        return 1 - (1 - t) ** 3
+
+    def _tint(self):
+        """The target's colour and how far it tints now, following the step."""
+        t = self._progress()
+        after = _rgb(self._target["colour"]) if self._target else None
+        before = _rgb(self._before["colour"]) if self._before else None
+        colour = after or before
+        if colour is None:
+            return None, 0.0
+        if after and before:
+            colour = tuple(round(b + (a - b) * t) for a, b in zip(after, before))
+        amount = (TINT if after else 0.0) * t + (TINT if before else 0.0) * (1 - t)
+        return colour, amount
+
+    def _figure(self, p, figure, cx, cy, size, alpha):
+        """A figure round on the night, as Krake's talk draws it."""
+        if alpha <= 0.01:
+            return
+        p.save()
+        p.setOpacity(p.opacity() * alpha)
+        circle = QRectF(cx - size / 2, cy - size / 2, size, size)
+        p.setPen(QPen(QColor(255, 255, 255, 170), 1.2))
+        p.setBrush(QColor(*NIGHT))
+        p.drawEllipse(circle)
+        renderer = self._figures.get(figure)
+        if renderer is not None:
+            clip = QPainterPath()
+            clip.addEllipse(circle)
+            p.setClipPath(clip)
+            box = renderer.viewBoxF()
+            side = size * 0.78
+            k = side / max(box.width(), box.height(), 1e-6)
+            w, h = box.width() * k, box.height() * k
+            renderer.render(p, QRectF(cx - w / 2, cy - h / 2, w, h))
+        p.restore()
+
+    def _draw_target(self, p):
+        """The figure at the pill's left end, the old one sliding out."""
+        t = self._progress()
+        cy, cx = HEIGHT / 2, HEIGHT / 2
+        slide = FIGURE * 0.9
+        if self._before and t < 1:
+            self._figure(p, self._before["figure"], cx - self._step * slide * t, cy, FIGURE, 1 - t)
+        if self._target:
+            self._figure(p, self._target["figure"], cx + self._step * slide * (1 - t), cy, FIGURE,
+                         t if self._before or self._step else 1.0)
+
+    def _draw_ring(self, p):
+        """The targets either side in the ring, faint, while Tab is in use."""
+        shown = self.ring_shown()
+        if shown <= 0:
+            return
+        n = len(self._ring)
+        for side, x in ((-1, -PAD_X / 2), (1, WIDTH + PAD_X / 2)):
+            other = self._ring[(self._index + side) % n]
+            figure = other.get("figure", "")
+            if figure in self._figures:
+                self._figure(p, figure, x, HEIGHT / 2, NEIGHBOUR, 0.75 * shown)
+            else:   # no figure (the assistant from an older Krake): a small glass dot
+                p.save()
+                p.setOpacity(0.75 * shown)
+                p.setPen(QPen(QColor(*OUTLINE), 1.0))
+                p.setBrush(QColor(*GLASS))
+                p.drawEllipse(QRectF(x - NEIGHBOUR / 2, HEIGHT / 2 - NEIGHBOUR / 2, NEIGHBOUR, NEIGHBOUR))
+                p.restore()
+
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(PAD_X, PAD_Y)     # the pill's own frame; the room round it is for the ring
         r = HEIGHT / 2
         glass, edge, ink = (LEARN_GLASS, LEARN_EDGE, LEARN_INK) if self._learn else (GLASS, EDGE, INK)
+        colour, amount = self._tint()
+        if colour is not None and amount > 0:
+            glass = _mix(glass[:3], colour, amount) + (min(255, glass[3] + round(60 * amount / TINT)),)
+            ink = _mix(ink, _darker(colour), INK_TINT * amount / TINT)
         p.setPen(QPen(QColor(*OUTLINE), 1.0))
         p.setBrush(QColor(*glass))
         p.drawRoundedRect(QRectF(0.5, 0.5, WIDTH - 1, HEIGHT - 1), r, r)
@@ -142,6 +285,8 @@ class DictationPill(QWidget):
 
         t = time.monotonic() - self._since
         left, right = r * 0.8, WIDTH - r * 0.8      # the waves stay clear of the round ends
+        had = (1.0 if self._target else 0.0) * self._progress() + (1.0 if self._before else 0.0) * (1 - self._progress())
+        left += (FIGURE - r * 0.8 + 2) * had        # and of the figure
         mid, room = HEIGHT / 2, HEIGHT / 2 - 6
         busy = self._state == "busy"
         if busy:
@@ -169,4 +314,24 @@ class DictationPill(QWidget):
                 fade.setColorAt(at, c)
             p.setPen(QPen(QBrush(fade), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             p.drawPath(path)
+        self._draw_target(p)
+        self._draw_ring(p)
         p.end()
+
+
+def _rgb(hex_colour):
+    """"#rrggbb" as (r, g, b), None for anything else."""
+    if not isinstance(hex_colour, str) or len(hex_colour) != 7 or not hex_colour.startswith("#"):
+        return None
+    try:
+        return tuple(int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
+    except ValueError:
+        return None
+
+
+def _mix(a, b, amount):
+    return tuple(round(x + (y - x) * amount) for x, y in zip(a, b))
+
+
+def _darker(rgb, k=0.45):
+    return tuple(round(c * k) for c in rgb)
