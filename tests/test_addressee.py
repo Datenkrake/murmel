@@ -17,7 +17,7 @@ from pynput import keyboard  # noqa: E402
 
 SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="10" height="10">'
        '<circle cx="5" cy="5" r="4" fill="#f5d08a"/></svg>')
-RING = [{"name": "the assistant", "figure": "assistant", "colour": "", "assistant": True},
+RING = [{"name": "the assistant", "figure": "assistant", "colour": "#8a5a8c", "assistant": True},
         {"name": "Cart Driver", "figure": "bench-electrical", "colour": "#f59e0b", "assistant": False},
         {"name": "Tinte Ideas", "figure": "workshop", "colour": "#5f8a7e", "assistant": False},
         {"name": "the keeper", "figure": "keeper", "colour": "#c8893b", "assistant": False},
@@ -125,13 +125,46 @@ def centre_colour(pill, x=overlay.WIDTH * 0.75):
     return QColor(image.pixel(QPoint(round(overlay.PAD_X + x), overlay.PAD_Y + 3)))
 
 
-def test_the_assistant_keeps_the_pills_usual_look(pill):
+def test_the_assistant_wears_his_figure_and_plum(pill):
     usual = centre_colour(pill)
     pill.addressee(addressee.parse(told(0)))
+    assert pill.target() == {"name": "the assistant", "figure": "assistant", "colour": "#8a5a8c"}
+    assert "assistant" in pill._figures
+    plum = centre_colour(pill)
+    assert plum != usual
+    assert plum.blue() - plum.green() > usual.blue() - usual.green(), "tinted towards plum"
+    assert plum.red() - plum.green() > usual.red() - usual.green(), "plum, not blue"
+    image = pill.grab().toImage()
+    figure = QColor(image.pixel(QPoint(overlay.PAD_X + overlay.HEIGHT // 2, overlay.PAD_Y + overlay.HEIGHT // 2)))
+    assert figure == QColor("#f5d08a"), "his figure drawn on the night at the left end"
+
+
+def test_a_bubble_being_answered_keeps_the_pills_usual_look(pill):
+    usual = centre_colour(pill)
+    pill.addressee(addressee.parse(told(0, bubble=True)))
     assert pill.target() is None
     assert centre_colour(pill) == usual
-    pill.addressee(addressee.parse(told(2, bubble=True)))    # answering a bubble: the usual look too
+    pill.addressee(addressee.parse(told(2, bubble=True)))
     assert pill.target() is None
+
+
+def test_the_assistant_from_an_older_krake_keeps_the_usual_look(pill):
+    usual = centre_colour(pill)
+    older = json.loads(told(0))
+    older["colour"] = ""
+    pill.addressee(addressee.parse(json.dumps(older)))
+    assert pill.target() is None
+    assert centre_colour(pill) == usual
+
+
+def test_stepping_from_the_assistant_slides_his_figure_out(pill):
+    pill.addressee(addressee.parse(told(0)))
+    pill.addressee(addressee.parse(told(1, step=1)))
+    assert pill._before["figure"] == "assistant"
+    pill.now[0] += overlay.STEP_MS / 1000 / 2
+    colour, amount = pill._tint()
+    assert colour not in (overlay._rgb("#8a5a8c"), overlay._rgb("#f59e0b")), "plum turning amber"
+    assert amount == pytest.approx(overlay.TINT)
 
 
 def test_a_workshop_wears_its_colour_and_figure(pill):

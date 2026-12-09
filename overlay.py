@@ -5,10 +5,12 @@ microphone level and breathe when it is quiet. Transcribing: one pulse runs
 across until the text is out. Then the pill fades away.
 
 While the assistant key is held it shows who hears you (Krake's ADR 0058,
-addressee.py): the assistant in the usual look; a workshop, the keeper or
-the Engineer in its colour (the glass tinted) and its figure, round on the
-night as Krake's talk draws it, at the pill's left end and a little larger
-than the pill. Each Super+Tab slides the figure out and the next one in
+addressee.py): the assistant, a workshop, the keeper or the Engineer in
+its colour (the glass tinted) and its figure, round on the night as Krake's
+talk draws it, at the pill's left end and a little larger than the pill.
+The assistant is the concierge with his raven, in plum (Krake build 23); a
+bubble being answered, or the assistant from an older Krake that gives him
+no colour, keeps the usual look. Each Super+Tab slides the figure out and the next one in
 (STEP_MS) while the colour follows; while Tab is in use the targets either
 side in the ring show faintly beside the pill, so you see what comes next,
 and settle away once you stop stepping (RING_SETTLE_MS).
@@ -89,7 +91,7 @@ class DictationPill(QWidget):
         self._fade = QPropertyAnimation(self, b"windowOpacity", self)
         self._fade.setDuration(FADE_MS)
         self._clock = time.monotonic
-        self._target = None         # who hears, when not the assistant: {"name", "figure", "colour"}
+        self._target = None         # who hears, when it has a look: {"name", "figure", "colour"}
         self._before = None         # who heard before the last step (its figure slides out)
         self._step = 0              # the last step: +1, -1, or 0 (the key went down)
         self._step_at = 0.0
@@ -106,11 +108,12 @@ class DictationPill(QWidget):
 
     def addressee(self, payload):
         """Krake says who hears the assistant key (addressee.parse): the
-        target's look, the ring and the step that led there. The assistant
-        (or a bubble being answered) keeps the usual look."""
+        target's look, the ring and the step that led there. A bubble being
+        answered keeps the usual look (Krake's ADR 0054), and so does the
+        assistant from an older Krake, which gives him no colour."""
         now = self._clock()
         target = None
-        if not payload.get("assistant") and not payload.get("bubble"):
+        if not payload.get("bubble") and (payload.get("colour") or not payload.get("assistant")):
             target = {k: payload.get(k, "") for k in ("name", "figure", "colour")}
         self._before = self._target if payload.get("step") else None
         self._target, self._step, self._step_at = target, payload.get("step", 0), now
@@ -126,7 +129,7 @@ class DictationPill(QWidget):
         self.update()
 
     def target(self):
-        """Who the pill shows as hearing: None for the assistant."""
+        """Who the pill shows as hearing: None for the usual look."""
         return self._target
 
     def ring_shown(self):
@@ -258,7 +261,7 @@ class DictationPill(QWidget):
             figure = other.get("figure", "")
             if figure in self._figures:
                 self._figure(p, figure, x, HEIGHT / 2, NEIGHBOUR, 0.75 * shown)
-            else:   # no figure (the assistant from an older Krake): a small glass dot
+            else:   # no figure Krake drew: a small glass dot
                 p.save()
                 p.setOpacity(0.75 * shown)
                 p.setPen(QPen(QColor(*OUTLINE), 1.0))
