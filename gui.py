@@ -2100,7 +2100,7 @@ class MainWindow(QMainWindow):
 
     def on_addressee(self, payload):
         """Krake says who hears the assistant key now (addressee.py): the
-        pill wears the target's colour and figure, the assistant in plum, a bubble its usual look."""
+        pill wears the target's colour, figure and name, the assistant in plum, a bubble its usual look."""
         core.log.info("assistant key: %s hears (step %s)", payload["name"] or "?", payload["step"])
         if self.pill is not None:
             self.pill.addressee(payload)
