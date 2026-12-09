@@ -147,9 +147,10 @@ keyboards with different keys.
   `peek-end` on the show socket (answered `ok`; at most 30 s), Esc, clicks and drags on Krake's
   overlay cancel nothing; letting go of the key still ends the take.
 - **Who hears, in the pill.** Krake tells Murmel who will hear the take (its D-Bus signal
-  `Addressee` on `/de/datenkrake/Krake`, `addressee.py`): the assistant keeps the pill's usual
-  look; a workshop, the keeper or the Engineer tints the glass in its colour and shows its figure,
-  round on the night and a little larger than the pill, at its left end. Each Super+Tab slides
+  `Addressee` on `/de/datenkrake/Krake`, `addressee.py`): the assistant, a workshop, the keeper
+  or the Engineer tints the glass in its colour and shows its figure, round on the night and a
+  little larger than the pill, at its left end. The assistant is a concierge with a raven on his
+  shoulder, in plum; answering a bubble keeps the pill's usual look. Each Super+Tab slides
   the figure out and the next one in; while you step, the targets either side in the ring show
   faintly beside the pill, and they go a moment after you stop. A Krake that does not send it
   leaves the pill as it was.
