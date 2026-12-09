@@ -21,8 +21,8 @@ pill (above it, below when the pill sits at the top), from the first
 Super+Tab until the key is let go, changing with each step in the same
 movement as the figure; the neighbours' names small and faint by their
 figures. When the key goes down on someone other than the assistant, the
-name shows for a moment (NAME_MOMENT_MS), so you know whom the words go to
-before you speak. A long name is shortened at a word (shorten).
+name shows for the whole take too, so you know whom the words go to before
+you speak. A long name is shortened at a word (shorten).
 
 It never takes the focus (an X11 override-redirect window that lets every
 click through), so the text still goes to the window you dictate into. It
@@ -71,8 +71,7 @@ RING_FADE_MS = 250
 # The target's name (Krake's build 42): a tag of dark warm glass, light warm
 # text, a thin rim in the target's colour (W8: warm, not bright).
 NAME_MAX = 24                  # past this many characters a name is shortened at a word
-NAME_MOMENT_MS = 1500          # the key went down on a workshop: the name shows this long
-NAME_FADE_MS = 250
+NAME_FADE_MS = 250             # the key is let go: the name fades
 NAME_PX = 11                   # its type, px
 NAME_TAG_H = 18
 NAME_GAP = 5                   # px between the tag and the pill (the figure pokes 3 px out)
@@ -123,8 +122,8 @@ class DictationPill(QWidget):
         self._figures = {}          # figure name -> QSvgRenderer
         self._name = ""             # whom Krake names as hearing now, whole
         self._name_before = ""      # and before the last step (it slides out)
-        self._stepped = False       # Tab was used in this take: the name stays until the key is let go
-        self._name_until = 0.0      # the key went down on a workshop: the name shows until then
+        self._name_held = False     # Tab was used, or the key went down on a workshop: the name stays until the key is let go
+        self._name_until = 0.0      # the key was let go: the name fades from then
 
     # -- what the app calls ---------------------------------------------------
 
@@ -148,9 +147,8 @@ class DictationPill(QWidget):
         self._name = str(payload.get("name") or "")
         if self._step:
             self._ring_until = now + RING_SETTLE_MS / 1000
-            self._stepped = True
-        elif not payload.get("assistant") and not payload.get("bubble"):
-            self._name_until = now + NAME_MOMENT_MS / 1000      # a workshop, the keeper, the Engineer
+        if self._step or (not payload.get("assistant") and not payload.get("bubble")):
+            self._name_held, self._name_until = True, 0.0     # Tab, or a workshop, the keeper, the Engineer
         for figure, svg in (payload.get("figures") or {}).items():
             if figure not in self._figures and svg:
                 from PyQt6.QtSvg import QSvgRenderer
@@ -174,11 +172,11 @@ class DictationPill(QWidget):
 
     def name_shown(self):
         """How strongly the target's name shows now, 0..1: while the ring is
-        in use (until the key is let go, the take turning to text), and for
-        a moment when the key went down on someone other than the assistant."""
+        in use, and when the key went down on someone other than the
+        assistant: the whole take, until the key is let go (then it fades)."""
         if not self._name:
             return 0.0
-        if self._stepped and self._state == "recording":
+        if self._name_held and self._state == "recording":
             return 1.0
         if not self._name_until:
             return 0.0
@@ -192,12 +190,12 @@ class DictationPill(QWidget):
         return shorten(self._name) if self.name_shown() > 0 else ""
 
     def busy(self):
-        if self._stepped:               # the key is let go: the name the ring showed fades
-            self._stepped, self._name_until = False, self._clock()
+        self._let_go()
         if self.isVisible() and self._state:
             self._set("busy")
 
     def done(self):
+        self._let_go()
         if not self._state:
             return
         self._state = ""
@@ -208,6 +206,11 @@ class DictationPill(QWidget):
         QTimer.singleShot(FADE_MS + 20, self._faded)    # the fade is only for the eye
 
     # -- inside -----------------------------------------------------------------
+
+    def _let_go(self):
+        """The key is let go: the name that showed fades."""
+        if self._name_held:
+            self._name_held, self._name_until = False, self._clock()
 
     def _set(self, state):
         first = not self._state
@@ -230,7 +233,7 @@ class DictationPill(QWidget):
             self._timer.stop()
             self.hide()
             self._target, self._before, self._ring, self._ring_until = None, None, [], 0.0   # the take is over
-            self._name, self._name_before, self._stepped, self._name_until = "", "", False, 0.0
+            self._name, self._name_before, self._name_held, self._name_until = "", "", False, 0.0
 
     def spot(self):
         """Where the pill shows (or would show) on the screen with the pointer,

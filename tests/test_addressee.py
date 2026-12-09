@@ -273,15 +273,21 @@ def test_a_long_name_is_shortened_at_a_word():
     assert overlay.shorten("Ring Names, Murmel Side, and more") == "Ring Names, Murmel…", "no comma before …"
 
 
-def test_the_key_going_down_on_a_workshop_shows_its_name_for_a_moment(pill):
+def test_the_key_going_down_on_a_workshop_shows_its_name_the_whole_take(pill):
     pill.addressee(said(1))
     assert pill.shown_name() == "Hash Dryer"
-    pill.now[0] += overlay.NAME_MOMENT_MS / 1000 + overlay.NAME_FADE_MS / 2000
+    pill.now[0] += 30
+    assert pill.shown_name() == "Hash Dryer", "still there while the key is held"
+    pill.busy()                                                   # the key is let go
+    pill.now[0] += overlay.NAME_FADE_MS / 2000
     assert 0 < pill.name_shown() < 1, "fading"
     pill.now[0] += overlay.NAME_FADE_MS / 1000
     assert pill.shown_name() == ""
+    pill._state = "recording"
     pill.addressee(said(0, bubble=True))
     assert pill.shown_name() == "", "a bubble being answered: no name"
+    pill.addressee(said(0))
+    assert pill.shown_name() == "", "the assistant: no name"
 
 
 def tag_row(made, y):
@@ -327,4 +333,4 @@ def test_the_take_over_forgets_the_name(pill):
     pill.addressee(said(1, step=1))
     pill._state = ""
     pill._faded()
-    assert pill.shown_name() == "" and not pill._stepped
+    assert pill.shown_name() == "" and not pill._name_held
