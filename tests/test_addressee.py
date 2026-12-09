@@ -229,3 +229,108 @@ def test_murmel_hands_krakes_word_to_its_pill():
     gui.MainWindow.on_addressee(window, addressee.parse(told(1, step=1)))
     assert [p["name"] for p in shown] == ["Cart Driver"]
     gui.MainWindow.on_addressee(types.SimpleNamespace(pill=None), addressee.parse(told(1)))   # no pill: nothing
+
+
+# --- the name (Krake's build 42) -------------------------------------------------------
+
+THREE = [{"name": "the assistant", "figure": "assistant", "colour": "#8a5a8c", "assistant": True},
+         {"name": "Hash Dryer", "figure": "workshop", "colour": "#a8754f", "assistant": False},
+         {"name": "Scratch Pad for the Garden Irrigation Valve", "figure": "workshop", "colour": "#8f6a5a",
+          "assistant": False}]
+
+
+def said(index, step=0, ring=THREE, bubble=False):
+    look = dict(ring[index])
+    return addressee.parse(json.dumps({**look, "bubble": bubble, "step": step, "index": index, "ring": ring,
+                                       "figures": {}}))
+
+
+def test_while_the_ring_is_in_use_the_pill_holds_the_current_name_and_a_step_changes_it(pill):
+    pill.addressee(said(0))
+    assert pill.shown_name() == "", "the assistant on key-down: no name"
+    pill.addressee(said(1, step=1))
+    assert pill.shown_name() == "Hash Dryer"
+    pill.now[0] += 10                                             # the ring settles, the name stays
+    assert pill.ring_shown() == 0 and pill.shown_name() == "Hash Dryer"
+    pill.addressee(said(2, step=1))
+    assert pill.shown_name() == "Scratch Pad for the…"
+    assert pill._name_before == "Hash Dryer", "the old name slides out with the figure"
+    pill.now[0] += overlay.STEP_MS / 2000
+    pill.grab()                                                   # mid-slide it paints
+    pill.busy()                                                   # the key is let go
+    pill.now[0] += overlay.NAME_FADE_MS / 1000 + 0.01
+    assert pill.shown_name() == ""
+
+
+def test_a_long_name_is_shortened_at_a_word():
+    forty = "Scratch Pad for the Garden Irrigation Va"
+    assert len(forty) == 40
+    short = overlay.shorten(forty)
+    assert short == "Scratch Pad for the…" and len(short) <= overlay.NAME_MAX
+    assert overlay.shorten("Hash Dryer") == "Hash Dryer"
+    assert overlay.shorten("x" * 24) == "x" * 24
+    assert overlay.shorten("Donaudampfschifffahrtsgesellschaft") == "Donaudampfschifffahrtsg…"
+    assert overlay.shorten("Ring Names, Murmel Side, and more") == "Ring Names, Murmel…", "no comma before …"
+
+
+def test_the_key_going_down_on_a_workshop_shows_its_name_the_whole_take(pill):
+    pill.addressee(said(1))
+    assert pill.shown_name() == "Hash Dryer"
+    pill.now[0] += 30
+    assert pill.shown_name() == "Hash Dryer", "still there while the key is held"
+    pill.busy()                                                   # the key is let go
+    pill.now[0] += overlay.NAME_FADE_MS / 2000
+    assert 0 < pill.name_shown() < 1, "fading"
+    pill.now[0] += overlay.NAME_FADE_MS / 1000
+    assert pill.shown_name() == ""
+    pill._state = "recording"
+    pill.addressee(said(0, bubble=True))
+    assert pill.shown_name() == "", "a bubble being answered: no name"
+    pill.addressee(said(0))
+    assert pill.shown_name() == "", "the assistant: no name"
+
+
+def tag_row(made, y):
+    """The pixels of one row across the window, as QColors."""
+    image = made.grab().toImage()
+    return [QColor(image.pixel(QPoint(x, y))) for x in range(image.width())]
+
+
+def test_the_name_tag_is_drawn_above_the_pill_in_dark_warm_glass(pill):
+    y = overlay.PAD_Y - overlay.NAME_GAP - overlay.NAME_TAG_H // 2
+    clean = tag_row(pill, y)
+    pill.addressee(said(1))
+    row = tag_row(pill, y)
+    tag = [c for c, was in zip(row, clean) if c != was]
+    assert len(tag) > 40, "a tag where there was none"
+    glass = [c for c in tag if c.lightness() < 60]
+    assert glass and all(c.red() >= c.blue() - 12 for c in glass), "dark warm glass"
+    assert max(c.lightness() for c in tag) > 150, "light text on it"
+
+
+def test_the_neighbours_names_show_faintly_while_tab_is_in_use(pill):
+    pill.addressee(said(1, step=1))
+    pill.now[0] += 1.0
+    image = pill.grab().toImage()
+    x = round(overlay.PAD_X + overlay.WIDTH + overlay.PAD_X / 2)
+    below = range(overlay.PAD_Y + overlay.HEIGHT // 2 + overlay.NEIGHBOUR // 2 + 2, overlay.PAD_Y + overlay.HEIGHT + 10)
+    assert max(QColor(image.pixel(QPoint(xx, y))).lightness() for xx in range(x - 15, x + 15) for y in below) > 100
+
+
+def test_a_pill_at_the_top_shows_its_tag_below(app):
+    made = overlay.DictationPill(lambda: 0.0, position="top")
+    made._clock = lambda: 100.0
+    made._state = "recording"
+    made.addressee(said(1))
+    below = overlay.PAD_Y + overlay.HEIGHT + overlay.NAME_GAP + overlay.NAME_TAG_H // 2
+    above = overlay.PAD_Y - overlay.NAME_GAP - overlay.NAME_TAG_H // 2
+    assert max(c.lightness() for c in tag_row(made, below)) > 150, "the name below the pill"
+    assert max(c.lightness() for c in tag_row(made, above)) == 0, "nothing above it"
+    made.deleteLater()
+
+
+def test_the_take_over_forgets_the_name(pill):
+    pill.addressee(said(1, step=1))
+    pill._state = ""
+    pill._faded()
+    assert pill.shown_name() == "" and not pill._name_held

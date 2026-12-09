@@ -10,7 +10,8 @@ beside SetListening: {"name", "figure", "colour", "assistant", "bubble",
 "step" (0 as the key goes down, +1 / -1 on a step), "index", "ring":
 [{"name", "figure", "colour", "assistant"}], "figures": {figure: svg}}.
 The pill (overlay.py) wears the target's colour and figure, animates each
-step and shows the ring while Tab is in use; the assistant too, in plum
+step and shows the ring while Tab is in use, with the target's name (Krake
+build 42: names come whole, the pill shortens them); the assistant too, in plum
 (Krake build 23), unless an older Krake gives him no colour. A Krake that never sends it leaves the pill as it was.
 
 Listener subscribes on the session bus (QtDBus) and hands each payload,

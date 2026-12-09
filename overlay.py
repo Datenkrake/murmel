@@ -15,6 +15,15 @@ no colour, keeps the usual look. Each Super+Tab slides the figure out and the ne
 side in the ring show faintly beside the pill, so you see what comes next,
 and settle away once you stop stepping (RING_SETTLE_MS).
 
+The target's name shows too (Krake's build 42), so two workshops that wear
+the same figure are told apart: in a small tag of dark warm glass beside the
+pill (above it, below when the pill sits at the top), from the first
+Super+Tab until the key is let go, changing with each step in the same
+movement as the figure; the neighbours' names small and faint by their
+figures. When the key goes down on someone other than the assistant, the
+name shows for the whole take too, so you know whom the words go to before
+you speak. A long name is shortened at a word (shorten).
+
 It never takes the focus (an X11 override-redirect window that lets every
 click through), so the text still goes to the window you dictate into. It
 draws only while it is shown; hidden, it costs nothing.
@@ -23,7 +32,7 @@ import math
 import time
 
 from PyQt6.QtCore import QByteArray, QPoint, QPropertyAnimation, QRect, QRectF, Qt, QTimer
-from PyQt6.QtGui import QBrush, QColor, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QWidget
 
 
@@ -48,7 +57,9 @@ ATTACK, RELEASE = 0.55, 0.12   # how fast the bars follow a louder / a quieter s
 GAIN = 7.0                     # speech at a peak of ~0.15 fills the bars
 # Who hears the assistant key (addressee.py): room round the pill for the
 # ring and the figure, which grows a little past the pill's height.
-PAD_X, PAD_Y = 48, 6
+# The name tag needs room on one side of the pill; the window keeps both
+# sides alike, so the pill sits where it always sat.
+PAD_X, PAD_Y = 48, 28
 FIGURE = HEIGHT + 6            # the figure's circle, px
 NIGHT = (18, 14, 25)           # behind a figure, as in Krake's talk (#120e19)
 TINT = 0.30                    # how far the target's colour tints the glass
@@ -57,6 +68,16 @@ NEIGHBOUR = 22                 # a target beside the pill while Tab is in use
 STEP_MS = 220                  # one step's slide and colour change
 RING_SETTLE_MS = 1200          # the ring stays this long after the last step
 RING_FADE_MS = 250
+# The target's name (Krake's build 42): a tag of dark warm glass, light warm
+# text, a thin rim in the target's colour (W8: warm, not bright).
+NAME_MAX = 24                  # past this many characters a name is shortened at a word
+NAME_FADE_MS = 250             # the key is let go: the name fades
+NAME_PX = 11                   # its type, px
+NAME_TAG_H = 18
+NAME_GAP = 5                   # px between the tag and the pill (the figure pokes 3 px out)
+NAME_GLASS = (30, 24, 34, 215)
+NAME_TEXT = (240, 226, 204)
+NEIGHBOUR_PX = 8               # a neighbour's name, under or over its figure
 
 
 def place(area, position="bottom"):
@@ -99,6 +120,10 @@ class DictationPill(QWidget):
         self._index = 0
         self._ring_until = 0.0      # the ring shows until then (monotonic s)
         self._figures = {}          # figure name -> QSvgRenderer
+        self._name = ""             # whom Krake names as hearing now, whole
+        self._name_before = ""      # and before the last step (it slides out)
+        self._name_held = False     # Tab was used, or the key went down on a workshop: the name stays until the key is let go
+        self._name_until = 0.0      # the key was let go: the name fades from then
 
     # -- what the app calls ---------------------------------------------------
 
@@ -118,8 +143,12 @@ class DictationPill(QWidget):
         self._before = self._target if payload.get("step") else None
         self._target, self._step, self._step_at = target, payload.get("step", 0), now
         self._ring, self._index = list(payload.get("ring") or []), payload.get("index", 0)
+        self._name_before = self._name if self._step else ""
+        self._name = str(payload.get("name") or "")
         if self._step:
             self._ring_until = now + RING_SETTLE_MS / 1000
+        if self._step or (not payload.get("assistant") and not payload.get("bubble")):
+            self._name_held, self._name_until = True, 0.0     # Tab, or a workshop, the keeper, the Engineer
         for figure, svg in (payload.get("figures") or {}).items():
             if figure not in self._figures and svg:
                 from PyQt6.QtSvg import QSvgRenderer
@@ -141,11 +170,32 @@ class DictationPill(QWidget):
             return min(1.0, (now - self._step_at) * 1000 / RING_FADE_MS + 0.35)
         return max(0.0, 1.0 - (now - self._ring_until) * 1000 / RING_FADE_MS)
 
+    def name_shown(self):
+        """How strongly the target's name shows now, 0..1: while the ring is
+        in use, and when the key went down on someone other than the
+        assistant: the whole take, until the key is let go (then it fades)."""
+        if not self._name:
+            return 0.0
+        if self._name_held and self._state == "recording":
+            return 1.0
+        if not self._name_until:
+            return 0.0
+        now = self._clock()
+        if now < self._name_until:
+            return 1.0
+        return max(0.0, 1.0 - (now - self._name_until) * 1000 / NAME_FADE_MS)
+
+    def shown_name(self):
+        """The name the tag shows now, shortened: "" while it shows none."""
+        return shorten(self._name) if self.name_shown() > 0 else ""
+
     def busy(self):
+        self._let_go()
         if self.isVisible() and self._state:
             self._set("busy")
 
     def done(self):
+        self._let_go()
         if not self._state:
             return
         self._state = ""
@@ -156,6 +206,11 @@ class DictationPill(QWidget):
         QTimer.singleShot(FADE_MS + 20, self._faded)    # the fade is only for the eye
 
     # -- inside -----------------------------------------------------------------
+
+    def _let_go(self):
+        """The key is let go: the name that showed fades."""
+        if self._name_held:
+            self._name_held, self._name_until = False, self._clock()
 
     def _set(self, state):
         first = not self._state
@@ -178,6 +233,7 @@ class DictationPill(QWidget):
             self._timer.stop()
             self.hide()
             self._target, self._before, self._ring, self._ring_until = None, None, [], 0.0   # the take is over
+            self._name, self._name_before, self._name_held, self._name_until = "", "", False, 0.0
 
     def spot(self):
         """Where the pill shows (or would show) on the screen with the pointer,
@@ -268,6 +324,71 @@ class DictationPill(QWidget):
                 p.setBrush(QColor(*GLASS))
                 p.drawEllipse(QRectF(x - NEIGHBOUR / 2, HEIGHT / 2 - NEIGHBOUR / 2, NEIGHBOUR, NEIGHBOUR))
                 p.restore()
+            self._neighbour_name(p, other.get("name", ""), x, shown)
+
+    def _font(self, px, weight=QFont.Weight.Medium):
+        from theme import heading_family
+        font = QFont(heading_family() or self.font().family())
+        font.setPixelSize(px)
+        font.setWeight(weight)
+        return font
+
+    def _tag_side(self):
+        """-1: the name tag sits above the pill; +1: below it (the pill at the top)."""
+        return 1 if self._position == "top" else -1
+
+    def _neighbour_name(self, p, name, x, shown):
+        """A neighbour's name, small and faint, on the side away from the tag."""
+        if not name:
+            return
+        font = self._font(NEIGHBOUR_PX, QFont.Weight.Normal)
+        room = PAD_X - 4
+        text = QFontMetricsF(font).elidedText(name, Qt.TextElideMode.ElideRight, room)
+        below = self._tag_side() < 0
+        y = HEIGHT / 2 + NEIGHBOUR / 2 + 1 if below else HEIGHT / 2 - NEIGHBOUR / 2 - 1 - NEIGHBOUR_PX - 3
+        p.save()
+        p.setOpacity(0.7 * shown)
+        p.setFont(font)
+        p.setPen(QColor(*NAME_TEXT))
+        _outlined(p, QRectF(x - room / 2, y, room, NEIGHBOUR_PX + 3), text)
+        p.restore()
+
+    def _draw_name(self, p):
+        """The target's name in a tag beside the pill, the old one sliding out."""
+        shown = self.name_shown()
+        if shown <= 0:
+            return
+        t = self._progress()
+        font = self._font(NAME_PX)
+        metrics = QFontMetricsF(font)
+        room = WIDTH + 2 * PAD_X - 8
+        before, after = shorten(self._name_before), shorten(self._name)
+        widths = [metrics.horizontalAdvance(n) for n in (before, after) if n]
+        w = min(room, (max(widths) if t < 1 else widths[-1]) + 18)
+        y = -NAME_GAP - NAME_TAG_H if self._tag_side() < 0 else HEIGHT + NAME_GAP
+        tag = QRectF(WIDTH / 2 - w / 2, y, w, NAME_TAG_H)
+        colour = _rgb(self._target["colour"]) if self._target else None
+        p.save()
+        p.setOpacity(shown)
+        p.setPen(QPen(QColor(*(colour or EDGE[:3]), 150), 1.0))
+        p.setBrush(QColor(*NAME_GLASS))
+        p.drawRoundedRect(tag, NAME_TAG_H / 2, NAME_TAG_H / 2)
+        clip = QPainterPath()
+        clip.addRoundedRect(tag, NAME_TAG_H / 2, NAME_TAG_H / 2)
+        p.setClipPath(clip)
+        p.setFont(font)
+        slide = w * 0.6
+        for text, dx, alpha in ((before, -self._step * slide * t, 1 - t), (after, self._step * slide * (1 - t), t)):
+            if not text or alpha <= 0.01:
+                continue
+            if not before:          # no step: the name stands still
+                dx, alpha = 0.0, 1.0
+            c = QColor(*NAME_TEXT)
+            c.setAlphaF(alpha)
+            p.setPen(c)
+            p.drawText(tag.translated(dx, 0), Qt.AlignmentFlag.AlignCenter,
+                       metrics.elidedText(text, Qt.TextElideMode.ElideRight, room - 18))
+        p.restore()
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -319,7 +440,34 @@ class DictationPill(QWidget):
             p.drawPath(path)
         self._draw_target(p)
         self._draw_ring(p)
+        self._draw_name(p)
         p.end()
+
+
+def shorten(name, limit=NAME_MAX):
+    """A name as the tag shows it: whole up to about limit characters,
+    else cut at a word with an ellipsis ("Hash Dryer Housing for…")."""
+    name = " ".join(str(name or "").split())
+    if len(name) <= limit:
+        return name
+    kept = ""
+    for word in name.split(" "):
+        if len(kept) + len(word) + (1 if kept else 0) > limit - 1:
+            break
+        kept = f"{kept} {word}" if kept else word
+    kept = (kept or name[:limit - 1]).rstrip(" ,.;:-–—/")
+    return kept + "…"
+
+
+def _outlined(p, rect, text):
+    """Small light text with a dark halo, readable on any window below."""
+    pen = p.pen()
+    halo = QColor(*NAME_GLASS[:3], 200)
+    p.setPen(halo)
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        p.drawText(rect.translated(dx, dy), Qt.AlignmentFlag.AlignCenter, text)
+    p.setPen(pen)
+    p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
 
 
 def _rgb(hex_colour):
