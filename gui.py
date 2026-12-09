@@ -58,8 +58,8 @@ TAP_SLACK_S = 0.1
 
 # Presses that never cancel a recording: Super and Shift. HP's Copilot key is
 # a firmware macro that presses both before the key itself, and neither is a
-# deliberate "other key" on its own. A letter, Ctrl+C or a mouse click still
-# cancels as before. (Checked after the hotkey itself, so Shift and Super
+# deliberate "other key" on its own. A letter or Ctrl+C still cancels as
+# before; a click never does (CLICKS below). (Checked after the hotkey itself, so Shift and Super
 # keep working as hotkeys.)
 TOLERATED_KEYS = frozenset(core.KEY_MAP["super"]) | frozenset(core.KEY_MAP["shift"])
 
@@ -128,11 +128,18 @@ def is_skill_key(k) -> bool:
 
 
 def route_key(k, target_keys, recording, paste_keys=(), copy_keys=()):
-    """What a key press means to Murmel: "hotkey", "cancel" (Esc during a
-    recording), "tolerated", "skill" (1-9, ^, Tab), "paste_last", "copy_last" (only
-    while nothing is recorded) or "other"."""
+    """What a key press means to Murmel: "hotkey", "click" (left, right or
+    middle: nothing), "cancel" (Esc during a recording), "tolerated", "skill"
+    (1-9, ^, Tab), "paste_last", "copy_last" (only while nothing is recorded)
+    or "other"."""
     if k in target_keys:
         return "hotkey"
+    if keygate.is_click(k):
+        # Krake build 55: a click while dictating goes where the pointer is
+        # and is nothing to the take: no shortcut, no cancel, and no other
+        # key for the assistant key's tap or duck delay. The thumb buttons
+        # are no clicks; configured, they are hotkeys above.
+        return "click"
     if k == ESC and recording:
         return "cancel"
     if k in TOLERATED_KEYS:
@@ -149,8 +156,8 @@ def route_key(k, target_keys, recording, paste_keys=(), copy_keys=()):
 class PynputListener:
     """Global hotkey listener on pynput (X11 XRecord), for when /dev/input
     cannot be read: a keyboard hook plus a mouse hook, so the thumb buttons
-    work as hotkeys and any click while the hotkey is held cancels the
-    recording, the same as with evdev."""
+    work as hotkeys and Peek's key gate sees the clicks, the same as with
+    evdev. The clicks mean nothing to a take (route_key)."""
 
     _BUTTONS = {
         getattr(mouse.Button, name): sentinel
@@ -1915,6 +1922,8 @@ class MainWindow(QMainWindow):
                     self.bridge.paste_last.emit()
                 elif what == "copy_last":
                     self.bridge.copy_last.emit()
+                elif what == "click":
+                    pass                     # it goes where the pointer is; the take goes on
                 else:
                     self._last_other = k
                     self.bridge.other_press.emit()

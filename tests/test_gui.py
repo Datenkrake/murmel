@@ -521,7 +521,7 @@ def test_route_key():
     assert route("pause", F9, False, paste_keys=paste, copy_keys=copy) == "copy_last"
     assert route("f10", F9, True, paste_keys=paste) == "other"       # not while recording
     assert route("a", F9, recording=True) == "other"
-    assert route(("mouse", "left"), F9, recording=True) == "other"   # a click cancels
+    assert route(("mouse", "left"), F9, recording=True) == "click"   # a click is nothing to a take
     if DISTINCT_KEYS:
         assert route(gui.ESC, F9, recording=False) == "other"        # Esc is just Esc then
         assert route(keyboard.Key.shift, F9, recording=True) == "tolerated"
